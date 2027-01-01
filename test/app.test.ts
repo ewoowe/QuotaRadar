@@ -463,6 +463,7 @@ describe("QuotaRadar HTTP app", () => {
 
     for (const modulePath of [
       "/js/core/app-shell.js",
+      "/js/core/platform-order.js",
       "/js/core/runtime.js",
       "/js/core/view.js",
       "/js/platforms/ark.js",

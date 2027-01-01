@@ -1,6 +1,13 @@
 import { REFRESH_INTERVAL_MS, escapeHtml, formatDateTime } from "./utils.js";
 import { isBrowserWaiting } from "./browser-ui.js";
 import { createRuntime } from "./runtime.js";
+import {
+  PLATFORM_ORDER_STORAGE_KEY,
+  clonePlatformOrder,
+  movePlatformToGroup,
+  reconcilePlatformOrder,
+  reorderPlatformInGroup,
+} from "./platform-order.js";
 
 const PLATFORM_STORAGE_KEY = "quota-radar:active-platform";
 const THEME_STORAGE_KEY = "quota-radar:theme";
@@ -106,35 +113,123 @@ function setSingleStatusClass(element, target) {
   }
 }
 
-function buildTabsHtml(platforms) {
-  return platforms
-    .map(
-      (config, index) => `<button
-        class="platform-tab"
-        type="button"
-        role="tab"
-        id="tab-${escapeHtml(config.id)}"
-        aria-selected="false"
-        aria-controls="platform-panel-${escapeHtml(config.id)}"
-        data-platform-tab="${escapeHtml(config.id)}"
-        tabindex="-1"
-      >
-        <span class="platform-tab-icon ${escapeHtml(config.meta.tabIconClass || "")}" aria-hidden="true">${config.meta.tabIconSvg || ""}</span>
-        <span class="platform-tab-copy">
-          <strong>${escapeHtml(config.meta.tabLabel || config.name)}</strong>
-          <span>${escapeHtml(config.meta.tabSubtitle || "")}</span>
-        </span>
-        <span class="platform-tab-status" id="platform-status-${escapeHtml(config.id)}" aria-hidden="true"></span>
-      </button>`,
-    )
-    .join("");
+function readStoredPlatformOrder() {
+  try {
+    const raw = window.localStorage.getItem(PLATFORM_ORDER_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPlatformOrder(order) {
+  try {
+    window.localStorage.setItem(PLATFORM_ORDER_STORAGE_KEY, JSON.stringify(order));
+  } catch {
+    // Private mode / disabled storage: order still applies in memory.
+  }
+}
+
+const DRAG_HANDLE_SVG =
+  '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.2" cy="4" r="1.1"/><circle cx="10.8" cy="4" r="1.1"/><circle cx="5.2" cy="8" r="1.1"/><circle cx="10.8" cy="8" r="1.1"/><circle cx="5.2" cy="12" r="1.1"/><circle cx="10.8" cy="12" r="1.1"/></svg>';
+
+const PLATFORM_GROUPS = [
+  { key: "enabled", title: "已启动", empty: "暂无已启动平台" },
+  { key: "disabled", title: "未启动", empty: "暂无未启动平台" },
+];
+
+function buildTabsHtml(platforms, platformOrder, platformEnabled, pendingToggles) {
+  const platformById = new Map(platforms.map((config) => [config.id, config]));
+  return PLATFORM_GROUPS.map((group) => {
+    const ids = Array.isArray(platformOrder?.[group.key])
+      ? platformOrder[group.key]
+      : [];
+    const rows = ids
+      .map((id) => {
+        const config = platformById.get(id);
+        if (!config) {
+          return "";
+        }
+        const enabled = platformEnabled.get(id) !== false;
+        const pending = pendingToggles.get(id);
+        const checked = pending ? pending.enabled : enabled;
+        const label = config.meta.tabLabel || config.name;
+        const subtitle = config.meta.tabSubtitle || "";
+        const error = pending?.error || "";
+        const switchTitle = pending
+          ? "正在保存平台开关…"
+          : checked
+            ? `关闭 ${config.name}`
+            : `开启 ${config.name}`;
+        return `<div
+          class="platform-row${enabled ? "" : " is-disabled"}${pending ? " is-toggle-pending" : ""}"
+          data-platform-row="${escapeHtml(id)}"
+          data-platform-group="${group.key}"
+          role="presentation"
+        >
+          <button
+            class="platform-tab"
+            type="button"
+            role="tab"
+            id="tab-${escapeHtml(id)}"
+            aria-selected="false"
+            aria-controls="platform-panel-${escapeHtml(id)}"
+            data-platform-tab="${escapeHtml(id)}"
+            tabindex="-1"
+          >
+            <span class="platform-tab-icon ${escapeHtml(config.meta.tabIconClass || "")}" aria-hidden="true">${config.meta.tabIconSvg || ""}</span>
+            <span class="platform-tab-copy">
+              <strong>${escapeHtml(label)}</strong>
+              <span>${escapeHtml(subtitle)}</span>
+            </span>
+            <span class="platform-tab-status" id="platform-status-${escapeHtml(id)}" aria-hidden="true"></span>
+          </button>
+          <label class="platform-switch platform-switch-sidebar" title="${escapeHtml(switchTitle)}">
+            <input
+              type="checkbox"
+              id="platform-toggle-${escapeHtml(id)}"
+              data-platform-toggle="${escapeHtml(id)}"
+              role="switch"
+              aria-checked="${checked ? "true" : "false"}"
+              aria-label="${checked ? `关闭 ${escapeHtml(label)}` : `开启 ${escapeHtml(label)}`}"
+              ${checked ? "checked" : ""}
+              ${pending ? "disabled" : ""}
+            >
+            <span class="platform-switch-track" aria-hidden="true"></span>
+          </label>
+          <span
+            class="platform-row-drag"
+            draggable="true"
+            data-platform-drag="${escapeHtml(id)}"
+            role="button"
+            tabindex="0"
+            aria-label="拖拽调整 ${escapeHtml(label)} 的顺序"
+            title="拖拽调整顺序，或聚焦后按上下方向键移动"
+          >${DRAG_HANDLE_SVG}</span>
+          <span class="platform-row-error" id="platform-toggle-error-${escapeHtml(id)}" role="alert">${escapeHtml(error)}</span>
+        </div>`;
+      })
+      .join("");
+    return `<section class="platform-group" data-platform-group-section="${group.key}" aria-label="${group.title}平台">
+      <div class="platform-group-header">
+        <span class="platform-group-title">${group.title}</span>
+        <span class="platform-group-count" data-platform-group-count="${group.key}">${ids.length}</span>
+      </div>
+      <div class="platform-group-list" data-platform-list="${group.key}" role="tablist" aria-label="${group.title}平台">
+        ${rows || `<p class="platform-group-empty">${group.empty}</p>`}
+      </div>
+    </section>`;
+  }).join("");
 }
 
 function buildPanelsHtml(platforms) {
   return platforms
     .map((config) => {
       const id = escapeHtml(config.id);
-      const name = escapeHtml(config.name);
       return `<section
         class="platform-panel"
         id="platform-panel-${id}"
@@ -143,20 +238,6 @@ function buildPanelsHtml(platforms) {
         aria-labelledby="tab-${id}"
         hidden
       >
-        <div class="platform-panel-toolbar" data-platform-toolbar="${id}">
-          <div class="platform-panel-toolbar-copy">
-            <span class="platform-panel-toolbar-title">${name} 平台开关</span>
-            <span class="platform-panel-toolbar-hint">关闭后前台不再请求该平台，后台停止定时更新，但凭据与登录态会保留。</span>
-          </div>
-          <div class="platform-switch-wrap">
-            <span class="platform-switch-error" id="platform-toggle-error-${id}" role="alert"></span>
-            <span class="platform-switch-state" id="platform-toggle-state-${id}">已启用</span>
-            <label class="platform-switch" title="开启或关闭 ${name}">
-              <input type="checkbox" id="platform-toggle-${id}" data-platform-toggle="${id}" role="switch" aria-checked="true" aria-label="启用 ${name}" checked>
-              <span class="platform-switch-track" aria-hidden="true"></span>
-            </label>
-          </div>
-        </div>
         <div id="platform-root-${id}" class="platform-root${config.meta.gridClass ? ` ${escapeHtml(config.meta.gridClass)}` : ""}" aria-live="polite"></div>
       </section>`;
     })
@@ -169,7 +250,23 @@ export async function startApp(platforms) {
   if (!tabsRoot || !panelsRoot) {
     return;
   }
-  tabsRoot.innerHTML = buildTabsHtml(platforms);
+  const platformIds = platforms.map((config) => config.id);
+  const initialPlatformSettings = await readPlatformSettings();
+  const platformEnabled = new Map(
+    platformIds.map((id) => [id, initialPlatformSettings[id] !== false]),
+  );
+  const pendingToggles = new Map();
+  let platformOrder = reconcilePlatformOrder(
+    readStoredPlatformOrder(),
+    platformIds,
+    (id) => platformEnabled.get(id) !== false,
+  );
+  tabsRoot.innerHTML = buildTabsHtml(
+    platforms,
+    platformOrder,
+    platformEnabled,
+    pendingToggles,
+  );
   panelsRoot.innerHTML = buildPanelsHtml(platforms);
 
   const refreshButton = document.getElementById("refresh-button");
@@ -250,6 +347,15 @@ export async function startApp(platforms) {
   let runtimeMap = new Map();
   let settingsReady = false;
 
+  const findPlatformRow = (id) => {
+    for (const row of tabsRoot.querySelectorAll("[data-platform-row]")) {
+      if (row.getAttribute("data-platform-row") === id) {
+        return row;
+      }
+    }
+    return null;
+  };
+
   const activeRuntime = () => runtimeMap.get(activePlatform) || platforms[0];
 
   const updateHeader = () => {
@@ -286,8 +392,10 @@ export async function startApp(platforms) {
       }
       const state = runtime.state;
       const tab = document.getElementById(`tab-${config.id}`);
+      const row = findPlatformRow(config.id);
       const enabled = state.enabled !== false;
       tab?.classList.toggle("is-disabled", !enabled);
+      row?.classList.toggle("is-disabled", !enabled);
       if (!enabled) {
         setSingleStatusClass(dot, "");
         continue;
@@ -383,17 +491,30 @@ export async function startApp(platforms) {
           ? runtime.isEnabled()
           : true;
     const pending = Boolean(options.pending);
+    const displayedEnabled =
+      typeof options.displayEnabled === "boolean"
+        ? options.displayEnabled
+        : enabled;
     const error = typeof options.error === "string" ? options.error : "";
     const checkbox = document.getElementById(`platform-toggle-${id}`);
+    const row = findPlatformRow(id);
+    const platformName = runtime?.config?.name ?? id;
     if (checkbox instanceof HTMLInputElement) {
-      checkbox.checked = enabled;
+      checkbox.checked = pending ? displayedEnabled : enabled;
       checkbox.disabled = pending;
-      checkbox.setAttribute("aria-checked", enabled ? "true" : "false");
+      checkbox.setAttribute("aria-checked", checkbox.checked ? "true" : "false");
+      checkbox.setAttribute(
+        "aria-label",
+        `${checkbox.checked ? "关闭" : "开启"} ${platformName}`,
+      );
+      const switchLabel = checkbox.closest(".platform-switch");
+      if (switchLabel instanceof HTMLElement) {
+        switchLabel.title = pending
+          ? "正在保存平台开关…"
+          : `${checkbox.checked ? "关闭" : "开启"} ${platformName}`;
+      }
     }
-    const stateLabel = document.getElementById(`platform-toggle-state-${id}`);
-    if (stateLabel) {
-      stateLabel.textContent = pending ? "保存中…" : enabled ? "已启用" : "已关闭";
-    }
+    row?.classList.toggle("is-toggle-pending", pending);
     const errorLabel = document.getElementById(`platform-toggle-error-${id}`);
     if (errorLabel) {
       errorLabel.textContent = error;
@@ -418,34 +539,79 @@ export async function startApp(platforms) {
 
   const handlePlatformToggle = async (id, enabled) => {
     const runtime = runtimeMap.get(id);
-    if (!runtime) {
+    if (!runtime || pendingToggles.has(id)) {
       return;
     }
     if (runtime.isEnabled() === enabled) {
       updatePlatformToggle(id, { enabled });
       return;
     }
+
     if (!enabled) {
-      // Stop frontend timers and abort in-flight requests immediately.
+      const enabledIds = platformOrder.enabled;
+      const currentIndex = enabledIds.indexOf(id);
+      const nextEnabledId =
+        currentIndex >= 0 ? enabledIds[currentIndex + 1] ?? null : null;
+
+      // Stop frontend timers and abort in-flight requests immediately, then
+      // move the row into the disabled group while the backend save runs.
       runtime.setEnabled(false);
-      updatePlatformToggle(id, { enabled: false, pending: true });
+      platformEnabled.set(id, false);
+      platformOrder = movePlatformToGroup(platformOrder, id, "disabled");
+      writeStoredPlatformOrder(platformOrder);
+      pendingToggles.set(id, { enabled: false, error: "" });
+      renderSidebar();
+      updatePlatformToggle(id, {
+        enabled: false,
+        pending: true,
+        displayEnabled: false,
+      });
+
       const result = await writePlatformEnabled(id, false);
       if (!result.ok) {
         runtime.setEnabled(true);
+        platformEnabled.set(id, true);
+        platformOrder = movePlatformToGroup(
+          platformOrder,
+          id,
+          "enabled",
+          nextEnabledId,
+        );
+        writeStoredPlatformOrder(platformOrder);
+        pendingToggles.delete(id);
+        renderSidebar();
         updatePlatformToggle(id, { enabled: true, error: result.message });
         startRuntimeRequests(runtime);
         return;
       }
+
+      pendingToggles.delete(id);
       updatePlatformToggle(id, { enabled: false });
       return;
     }
-    updatePlatformToggle(id, { enabled: true, pending: true });
+
+    pendingToggles.set(id, { enabled: true, error: "" });
+    renderSidebar();
+    updatePlatformToggle(id, {
+      enabled: false,
+      pending: true,
+      displayEnabled: true,
+    });
+
     const result = await writePlatformEnabled(id, true);
     if (!result.ok) {
+      pendingToggles.delete(id);
+      renderSidebar();
       updatePlatformToggle(id, { enabled: false, error: result.message });
       return;
     }
+
+    pendingToggles.delete(id);
     runtime.setEnabled(true);
+    platformEnabled.set(id, true);
+    platformOrder = movePlatformToGroup(platformOrder, id, "enabled");
+    writeStoredPlatformOrder(platformOrder);
+    renderSidebar();
     updatePlatformToggle(id, { enabled: true });
     startRuntimeRequests(runtime);
   };
@@ -470,6 +636,12 @@ export async function startApp(platforms) {
       tab.setAttribute("aria-selected", isActive ? "true" : "false");
       tab.tabIndex = isActive ? 0 : -1;
     }
+    for (const row of tabsRoot.querySelectorAll("[data-platform-row]")) {
+      row.classList.toggle(
+        "is-active",
+        row.getAttribute("data-platform-row") === activePlatform,
+      );
+    }
     for (const panel of panelsRoot.querySelectorAll("[data-platform-panel]")) {
       const isActive = panel.getAttribute("data-platform-panel") === activePlatform;
       panel.hidden = !isActive;
@@ -477,6 +649,30 @@ export async function startApp(platforms) {
     }
     updateHeader();
     updateLastChecked();
+  };
+
+  const renderSidebar = () => {
+    const activeElement = document.activeElement;
+    const focusToggleId =
+      activeElement instanceof HTMLElement
+        ? activeElement.getAttribute("data-platform-toggle")
+        : null;
+    const focusDragId =
+      activeElement instanceof HTMLElement
+        ? activeElement.getAttribute("data-platform-drag")
+        : null;
+    tabsRoot.innerHTML = buildTabsHtml(
+      platforms,
+      platformOrder,
+      platformEnabled,
+      pendingToggles,
+    );
+    applyPlatformUi();
+    if (focusToggleId) {
+      document.getElementById(`platform-toggle-${focusToggleId}`)?.focus();
+    } else if (focusDragId) {
+      tabsRoot.querySelector(`[data-platform-drag="${focusDragId}"]`)?.focus();
+    }
   };
 
   const switchPlatform = (platform) => {
@@ -597,6 +793,199 @@ export async function startApp(platforms) {
     }
   });
 
+  let draggedPlatform = null;
+
+  const clearPlatformDropIndicators = () => {
+    for (const element of tabsRoot.querySelectorAll(
+      ".is-drop-before, .is-drop-after, .is-drop-empty",
+    )) {
+      element.classList.remove("is-drop-before", "is-drop-after", "is-drop-empty");
+    }
+  };
+
+  const cleanupPlatformDrag = () => {
+    for (const row of tabsRoot.querySelectorAll(".platform-row.is-dragging")) {
+      row.classList.remove("is-dragging");
+    }
+    clearPlatformDropIndicators();
+    tabsRoot.classList.remove("is-dragging-platform");
+    draggedPlatform = null;
+  };
+
+  tabsRoot.addEventListener("dragstart", (event) => {
+    const handle =
+      event.target instanceof Element
+        ? event.target.closest("[data-platform-drag]")
+        : null;
+    if (!handle) {
+      return;
+    }
+    const row = handle.closest("[data-platform-row]");
+    const id = handle.getAttribute("data-platform-drag");
+    const group = row?.getAttribute("data-platform-group");
+    if (!id || !row || (group !== "enabled" && group !== "disabled")) {
+      event.preventDefault();
+      return;
+    }
+    draggedPlatform = { id, group, beforeId: null };
+    row.classList.add("is-dragging");
+    tabsRoot.classList.add("is-dragging-platform");
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", id);
+      try {
+        event.dataTransfer.setDragImage(row, 24, 18);
+      } catch {
+        // Some browsers reject custom drag images; the default ghost still works.
+      }
+    }
+  });
+
+  tabsRoot.addEventListener("dragover", (event) => {
+    if (!draggedPlatform) {
+      return;
+    }
+    const section =
+      event.target instanceof Element
+        ? event.target.closest("[data-platform-group-section]")
+        : null;
+    if (
+      !section ||
+      section.getAttribute("data-platform-group-section") !== draggedPlatform.group
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "move";
+    }
+    const list = section.querySelector("[data-platform-list]");
+    if (!(list instanceof HTMLElement)) {
+      return;
+    }
+    const rows = Array.from(list.querySelectorAll("[data-platform-row]")).filter(
+      (row) => row.getAttribute("data-platform-row") !== draggedPlatform.id,
+    );
+    let targetRow = null;
+    let placement = null;
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect();
+      if (event.clientY < rect.top + rect.height / 2) {
+        targetRow = row;
+        placement = "before";
+        break;
+      }
+    }
+    if (!targetRow && rows.length > 0) {
+      targetRow = rows[rows.length - 1];
+      placement = "after";
+    }
+
+    clearPlatformDropIndicators();
+    if (targetRow) {
+      targetRow.classList.add(
+        placement === "before" ? "is-drop-before" : "is-drop-after",
+      );
+      draggedPlatform.beforeId =
+        placement === "before"
+          ? targetRow.getAttribute("data-platform-row")
+          : null;
+    } else {
+      list.classList.add("is-drop-empty");
+      draggedPlatform.beforeId = null;
+    }
+  });
+
+  tabsRoot.addEventListener("drop", (event) => {
+    if (!draggedPlatform) {
+      return;
+    }
+    const section =
+      event.target instanceof Element
+        ? event.target.closest("[data-platform-group-section]")
+        : null;
+    if (
+      !section ||
+      section.getAttribute("data-platform-group-section") !== draggedPlatform.group
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const { id, group, beforeId } = draggedPlatform;
+    cleanupPlatformDrag();
+    const nextOrder = reorderPlatformInGroup(platformOrder, id, group, beforeId);
+    const changed =
+      nextOrder.enabled.join("|") !== platformOrder.enabled.join("|") ||
+      nextOrder.disabled.join("|") !== platformOrder.disabled.join("|");
+    if (!changed) {
+      return;
+    }
+    platformOrder = nextOrder;
+    writeStoredPlatformOrder(platformOrder);
+    renderSidebar();
+  });
+
+  tabsRoot.addEventListener("dragend", () => {
+    cleanupPlatformDrag();
+  });
+
+  tabsRoot.addEventListener("dragleave", (event) => {
+    if (!draggedPlatform) {
+      return;
+    }
+    const related = event.relatedTarget;
+    if (related instanceof Node && tabsRoot.contains(related)) {
+      return;
+    }
+    clearPlatformDropIndicators();
+    draggedPlatform.beforeId = null;
+  });
+
+  tabsRoot.addEventListener("keydown", (event) => {
+    const handle =
+      event.target instanceof Element
+        ? event.target.closest("[data-platform-drag]")
+        : null;
+    if (!handle) {
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+      return;
+    }
+    const id = handle.getAttribute("data-platform-drag");
+    const row = handle.closest("[data-platform-row]");
+    const group = row?.getAttribute("data-platform-group");
+    if (!id || !group || (group !== "enabled" && group !== "disabled")) {
+      return;
+    }
+    const list = platformOrder[group];
+    const index = list.indexOf(id);
+    if (index < 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    let nextIndex = index;
+    if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = list.length - 1;
+    } else {
+      const delta = event.key === "ArrowUp" ? -1 : 1;
+      nextIndex = Math.min(Math.max(index + delta, 0), list.length - 1);
+    }
+    if (nextIndex === index) {
+      return;
+    }
+    const nextList = [...list];
+    nextList.splice(index, 1);
+    nextList.splice(nextIndex, 0, id);
+    platformOrder = { ...platformOrder, [group]: nextList };
+    writeStoredPlatformOrder(platformOrder);
+    renderSidebar();
+    tabsRoot.querySelector(`[data-platform-drag="${id}"]`)?.focus();
+  });
+
   document.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) {
       return;
@@ -621,7 +1010,7 @@ export async function startApp(platforms) {
     }
   });
 
-  panelsRoot.addEventListener("change", (event) => {
+  tabsRoot.addEventListener("change", (event) => {
     if (!(event.target instanceof HTMLInputElement)) {
       return;
     }
@@ -630,7 +1019,7 @@ export async function startApp(platforms) {
       return;
     }
     if (!settingsReady) {
-      event.target.checked = runtimeMap.get(id)?.isEnabled() ?? true;
+      event.target.checked = platformEnabled.get(id) !== false;
       return;
     }
     void handlePlatformToggle(id, event.target.checked);
@@ -683,19 +1072,22 @@ export async function startApp(platforms) {
   });
 
   applyThemePreference(getInitialThemePreference());
-  applyPlatformUi();
 
-  const platformSettings = await readPlatformSettings();
   for (const config of platforms) {
     const runtime = runtimeMap.get(config.id);
-    const enabled = platformSettings[config.id] !== false;
-    if (!enabled) {
+    if (platformEnabled.get(config.id) === false) {
       runtime.setEnabled(false, { silent: true });
       runtime.render();
     }
-    updatePlatformToggle(config.id, { enabled });
   }
+
   settingsReady = true;
+  applyPlatformUi();
+  for (const config of platforms) {
+    updatePlatformToggle(config.id, {
+      enabled: platformEnabled.get(config.id) !== false,
+    });
+  }
   applyPlatformUi();
   for (const runtime of runtimeMap.values()) {
     startRuntimeRequests(runtime);
