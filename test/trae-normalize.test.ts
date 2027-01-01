@@ -74,23 +74,16 @@ describe("normalizeTraeSnapshot", () => {
       endDate: "2026-12-31",
       totalUsage: 321.5,
     });
-    expect(snapshot.packs).toHaveLength(3);
+    expect(snapshot.packs).toHaveLength(2);
     expect(snapshot.packs.map((pack) => pack.label)).toEqual([
       "活动奖励积分",
       "Pro 会员",
-      "已过期套餐",
     ]);
-    expect(snapshot.packs[0]).toMatchObject({ active: true });
-    expect(snapshot.packs[2]).toMatchObject({
-      active: false,
-      total: 9999,
-      remaining: 0,
-    });
     expect(snapshot.sourceNote).toContain("Trae");
     expect(snapshot.warnings).toEqual([]);
   });
 
-  it("unwraps data envelopes, keeps inactive packs in details but excludes them from totals", () => {
+  it("unwraps data envelopes, skips inactive packs and uses usage/balance fallbacks", () => {
     const payload = {
       entitlement: {
         code: 0,
@@ -116,21 +109,10 @@ describe("normalizeTraeSnapshot", () => {
       remaining: 160,
     });
     expect(snapshot.windowUsage?.totalUsage).toBe(12.34);
-    expect(snapshot.packs).toEqual([
-      {
-        id: "trae-pack-0",
-        label: "Free",
-        productType: null,
-        total: 100,
-        used: null,
-        remaining: 100,
-        expiresAt: null,
-        active: false,
-      },
-    ]);
+    expect(snapshot.packs).toEqual([]);
   });
 
-  it("keeps active exhausted packs in both details and current quota totals", () => {
+  it("excludes active exhausted packs from details but keeps them in quota totals", () => {
     const snapshot = normalizeTraeSnapshot(
       {
         entitlement: {
@@ -160,12 +142,12 @@ describe("normalizeTraeSnapshot", () => {
     );
 
     expect(snapshot.bucket).toMatchObject({ limit: 150, used: 120, remaining: 30 });
-    expect(snapshot.packs).toHaveLength(2);
-    expect(snapshot.packs.find((pack) => pack.label === "签到奖励")).toMatchObject({
-      active: true,
-      total: 100,
-      used: 100,
-      remaining: 0,
+    expect(snapshot.packs).toHaveLength(1);
+    expect(snapshot.packs[0]).toMatchObject({
+      label: "可用积分包",
+      total: 50,
+      used: 20,
+      remaining: 30,
     });
   });
 

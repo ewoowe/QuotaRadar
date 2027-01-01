@@ -24,12 +24,21 @@ const TRAE_USAGE_URL = "https://www.trae.cn/dashboard#usage";
 
 function listPacks(snapshot) {
   const rawPacks = Array.isArray(snapshot?.packs) ? snapshot.packs : [];
-  return rawPacks.filter(
-    (pack) =>
-      numberOrNull(pack.total) !== null ||
-      numberOrNull(pack.remaining) !== null ||
-      numberOrNull(pack.used) !== null,
-  );
+  return rawPacks.filter((pack) => {
+    if (pack.active === false) {
+      return false;
+    }
+    const total = numberOrNull(pack.total);
+    const used = numberOrNull(pack.used);
+    const remaining = numberOrNull(pack.remaining);
+    if (remaining !== null && remaining <= 0) {
+      return false;
+    }
+    if (total !== null && used !== null && used >= total) {
+      return false;
+    }
+    return total !== null || remaining !== null || used !== null;
+  });
 }
 
 function renderTraeCard(snapshot, stale, runtime) {
@@ -62,7 +71,7 @@ function renderTraeCard(snapshot, stale, runtime) {
 
   const balanceFootnote =
     total !== null && remaining !== null && used !== null
-      ? `当前套餐：${planName}。积分按 Trae 规则扣减，已用完或已过期积分包仍保留在明细中。`
+      ? `当前套餐：${planName}。仅展示未过期且仍有余额的积分包，已用完或已过期的积分包不展示。`
       : remaining === null && total === null
         ? "Trae 暂未返回可用积分，请稍后刷新重试。"
         : "Trae 接口只返回了部分积分数据，请以官方用量页为准。";
@@ -106,40 +115,23 @@ function renderTraeCard(snapshot, stale, runtime) {
     packs.length > 0
       ? `<div class="trae-pack-list">${packs
           .map((pack) => {
-            const total = numberOrNull(pack.total);
-            const used = numberOrNull(pack.used);
-            const remaining = numberOrNull(pack.remaining);
-            const inactive = pack.active === false;
-            const exhausted =
-              total !== null &&
-              ((remaining !== null && remaining <= 0) ||
-                (used !== null && used >= total));
-            const statusLabel = exhausted ? "已用完" : inactive ? "已过期" : "";
-            const statusTone = exhausted ? "exhausted" : "muted";
             const expiresText = pack.expiresAt
               ? `到期 ${formatDateTime(pack.expiresAt)}`
               : "未返回到期时间";
             const productText = pack.productType ? ` · 类型 ${pack.productType}` : "";
-            return `<div class="trae-pack-row${exhausted ? " is-exhausted" : ""}${inactive ? " is-inactive" : ""}">
+            return `<div class="trae-pack-row">
               <div class="trae-pack-info">
-                <div class="trae-pack-title-row">
-                  <span class="trae-pack-name">${escapeHtml(pack.label || "Trae 积分包")}</span>
-                  ${
-                    statusLabel
-                      ? `<span class="trae-pack-status trae-pack-status--${statusTone}">${statusLabel}</span>`
-                      : ""
-                  }
-                </div>
+                <span class="trae-pack-name">${escapeHtml(pack.label || "Trae 积分包")}</span>
                 <span class="trae-pack-meta">${escapeHtml(expiresText + productText)}</span>
               </div>
               <div class="trae-pack-amount">
-                <strong>${escapeHtml(formatNumber(remaining))} / ${escapeHtml(formatNumber(total))}</strong>
+                <strong>${escapeHtml(formatNumber(pack.remaining))} / ${escapeHtml(formatNumber(pack.total))}</strong>
                 <span>剩余 / 总额（积分）</span>
               </div>
             </div>`;
           })
           .join("")}</div>${packToggleHtml}`
-      : `<p class="trae-pack-meta">当前权益接口没有返回可展示的积分包明细。</p>`;
+      : `<p class="trae-pack-meta">当前没有未过期且仍有余额的积分包。</p>`;
 
   return renderQuotaCardShell({
     id: "trae",
@@ -170,7 +162,7 @@ function renderTraeCard(snapshot, stale, runtime) {
       ariaLabel: "Trae 积分包",
       title: "积分包 / 批次",
       description:
-        "按到期时间排序；展示全部积分包（含已用完 / 已过期），默认显示前 6 个，可点击「加载更多」查看全部，完整明细请前往官方用量页查看。",
+        "按到期时间排序；仅展示未过期且仍有余额的积分包，默认显示前 6 个，可点击「加载更多」查看全部，完整明细请前往官方用量页查看。",
       chip: `${packsAll.length} 个积分包`,
       bodyHtml: packListHtml,
     }),

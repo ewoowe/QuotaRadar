@@ -8,7 +8,6 @@ export interface TraePack {
   used: number | null;
   remaining: number | null;
   expiresAt: string | null;
-  active: boolean;
 }
 
 export interface TraeWindowUsage {
