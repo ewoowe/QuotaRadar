@@ -488,6 +488,22 @@ button {
   margin-top: 0;
 }
 
+.platform-root:empty {
+  display: none;
+}
+
+.platform-root > .banners {
+  margin-bottom: 14px;
+}
+
+.platform-root > .browser-action-panel {
+  margin-top: 18px;
+}
+
+.platform-root > .browser-action-panel:first-child {
+  margin-top: 0;
+}
+
 /* ---------- Shell & hero ---------- */
 
 .shell {

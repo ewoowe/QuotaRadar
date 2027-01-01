@@ -11,7 +11,9 @@
 
 ```text
 用户本机
-├─ 浏览器看板 web/（原生 HTML / CSS / JS，无需前端构建）
+├─ 浏览器看板 web/（原生 HTML / CSS / ES Modules，无需前端构建）
+│    ├─ js/core/：通用页面壳、平台运行时、状态机、浏览器面板与卡片组件
+│    ├─ js/platforms/：9 个平台薄扩展（元数据 / 接口 / 文案 / 凭据表单 / 卡片渲染）
 │    └─ 每 60 秒轮询九个平台接口；当前平台标签存 localStorage
 └─ 单进程 Node.js + Fastify（默认 127.0.0.1:3000，src/index.ts → src/app.ts）
      ├─ src/providers/registry.ts：9 个平台适配清单，驱动配置解析、运行时装配与路由注册
@@ -43,6 +45,7 @@
 
 - 所有额度接口返回统一封装 `{ status, snapshot, stale, cached, checkedAt, error }`，`status` 为 `ok` / `not_configured` / `auth_required` / `error`；通用领域模型在 `src/core/types.ts`（`QuotaBucket`、`QuotaEnvelope`），各平台快照类型在 `src/providers/<id>/types.ts` 并由 `src/providers/types.ts` 汇总。
 - 通用架构与平台适配分离：`src/core/` 与 `src/browser/` 不感知具体平台；平台差异只通过 `src/providers/<id>/adapter.ts`（配置项、凭据校验、路由能力、运行时工厂）和 `src/providers/<id>/playwright.ts`（`BrowserProviderAdapter` 窄钩子）接入，`src/app.ts`、`src/config.ts`、`src/index.ts` 仅按平台清单驱动。
+- 前端通用显示与平台扩展分离：`web/js/core/` 统一生成侧栏标签与面板、维护平台状态机、渲染「卡片头 / 主指标 / 洞察卡 / 分区 / 告警 / 来源说明」结构以及接入页、登录失效页、等待扫码面板、浏览器状态面板、凭据表单与清除凭据入口；`web/js/platforms/<id>.js` 只提供平台元数据、接口地址、文案、凭据配置与卡片明细渲染，9 个平台共用同一套运行时与交互动作（刷新、登录、刷新二维码、取消登录、立即采集、重新登录、保存/清除凭据、加载更多）。
 - 数据来源由 `bucket.source` 标识：`playwright`、`web_session`（手动 Cookie）、`official_api`（DeepSeek）；`confidence` 表示原值/推算程度。
 - 每个 Service 用单个 `inFlight` Promise 合并并发请求；Playwright 的 `startLogin` / `syncNow` 同样串行去重。
 - 安全边界：Fastify 仅注册 `web/` 白名单静态资源路由并下发 CSP 与 `X-Content-Type-Options` 等响应头；`/api/` 与额度响应设置 `cache-control: no-store`；日志脱敏 Cookie、Authorization 与 Set-Cookie。
@@ -629,8 +632,21 @@ src/
     qiniu/                         七牛云：adapter / playwright / service / client / cookie / normalize / types
     ark/                           火山方舟：adapter / playwright / service / client / cookie / normalize / types
 web/
-  index.html / styles.css / app.js / theme-init.js / favicon.svg
-                                   本地看板与静态资源（无需前端构建）
+  index.html / styles.css / theme-init.js / favicon.svg
+                                   本地看板骨架、主题预置与布局样式（无需前端构建）
+  app.js                          前端入口：装配 9 个平台扩展并启动通用壳
+  js/
+    core/
+      app-shell.js                 通用壳：生成侧栏标签与面板、主题切换、标签状态与自动刷新
+      runtime.js                   通用平台运行时：加载 / 刷新 / 扫码登录 / 凭据保存与清除 / 动作分发
+      view.js                      通用状态机：接入 / 登录失效 / 已登录等待 / 卡片与二级面板
+      browser-ui.js                通用 Playwright 扫码等待面板与浏览器采集状态面板
+      ui.js                        通用卡片壳与指标、洞察、分区、告警、凭据表单组件
+      utils.js                     通用格式化、图标与防重复渲染工具
+    platforms/
+      workbuddy.js / deepseek.js / trae.js / qoder.js / doubao-work.js /
+      loomy.js / antdigital.js / qiniu.js / ark.js
+                                   平台薄扩展：元数据、接口、凭据 / 扫码文案与卡片渲染
 dist/                             npm run build 编译产物（被 .gitignore 忽略）
 test/
   fixtures/                        合成测试数据（不含真实账户信息）

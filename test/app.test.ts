@@ -453,10 +453,30 @@ describe("QuotaRadar HTTP app", () => {
     expect(index.headers["x-content-type-options"]).toBe("nosniff");
     expect(index.headers["x-frame-options"]).toBe("DENY");
     expect(index.body).toContain("QuotaRadar");
+    expect(index.body).toContain('id="platform-tabs"');
+    expect(index.body).toContain('id="platform-panels"');
+    expect(index.body).toContain('type="module"');
 
     const script = await app.inject({ method: "GET", url: "/app.js" });
     expect(script.statusCode).toBe(200);
     expect(script.headers["content-type"]).toContain("text/javascript");
+
+    for (const modulePath of [
+      "/js/core/app-shell.js",
+      "/js/core/runtime.js",
+      "/js/core/view.js",
+      "/js/platforms/ark.js",
+    ]) {
+      const moduleScript = await app.inject({ method: "GET", url: modulePath });
+      expect(moduleScript.statusCode).toBe(200);
+      expect(moduleScript.headers["content-type"]).toContain("text/javascript");
+    }
+
+    const missingModule = await app.inject({
+      method: "GET",
+      url: "/js/core/missing.js",
+    });
+    expect(missingModule.statusCode).toBe(404);
 
     const themeInit = await app.inject({ method: "GET", url: "/theme-init.js" });
     expect(themeInit.statusCode).toBe(200);

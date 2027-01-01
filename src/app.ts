@@ -48,6 +48,66 @@ const WEB_ASSETS: Readonly<Record<string, WebAsset>> = {
   "/": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", contentType: "text/javascript; charset=utf-8" },
+  "/js/core/app-shell.js": {
+    file: "js/core/app-shell.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/core/browser-ui.js": {
+    file: "js/core/browser-ui.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/core/runtime.js": {
+    file: "js/core/runtime.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/core/ui.js": {
+    file: "js/core/ui.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/core/utils.js": {
+    file: "js/core/utils.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/core/view.js": {
+    file: "js/core/view.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/antdigital.js": {
+    file: "js/platforms/antdigital.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/ark.js": {
+    file: "js/platforms/ark.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/deepseek.js": {
+    file: "js/platforms/deepseek.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/doubao-work.js": {
+    file: "js/platforms/doubao-work.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/loomy.js": {
+    file: "js/platforms/loomy.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/qiniu.js": {
+    file: "js/platforms/qiniu.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/qoder.js": {
+    file: "js/platforms/qoder.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/trae.js": {
+    file: "js/platforms/trae.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
+  "/js/platforms/workbuddy.js": {
+    file: "js/platforms/workbuddy.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
   "/theme-init.js": { file: "theme-init.js", contentType: "text/javascript; charset=utf-8" },
   "/styles.css": { file: "styles.css", contentType: "text/css; charset=utf-8" },
   "/favicon.svg": { file: "favicon.svg", contentType: "image/svg+xml" },
