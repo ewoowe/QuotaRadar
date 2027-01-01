@@ -1,7 +1,7 @@
 # QuotaRadar 设计与架构
 
 | 项目 | 内容 |
-|---|---|
+| --- | --- |
 | 文档版本 | v0.1（草案） |
 | 日期 | 2026-12-31 |
 | 产品定位 | 聚合个人在多个 AI / Agent 平台账户中的额度、积分与用量 |
@@ -50,7 +50,7 @@ QuotaRadar 用一个看板回答五个问题：**还有多少、已经用了多�
 ### 1.5 核心设计决策
 
 | 决策 | 选择 | 理由 |
-|---|---|---|
+| --- | --- | --- |
 | 指标统一方式 | `QuotaBucket` 额度桶模型 | 统一表达余额、套餐窗口、花费与限流，同时保留原始口径 |
 | 初始部署形态 | 本地优先、单用户 | 涉及敏感凭据，降低信任与合规成本 |
 | 系统形态 | 模块化单体 + 独立 Worker 进程 | 外部同步慢且易失败，不能阻塞看板；暂不引入微服务 |
@@ -74,7 +74,7 @@ QuotaRadar 用一个看板回答五个问题：**还有多少、已经用了多�
 ### 2.2 字段定义
 
 | 字段 | 类型 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `bucketKey` | string | 账户内稳定标识，例如 `cash:USD`、`plan:pro:rolling_5h`、`spend:2026-12` |
 | `category` | enum | `cash_balance`、`included_allowance`、`metered_spend`、`rate_limit` |
 | `unit` | string | 原始计量单位：`USD`、`CNY`、`credits`、`requests`、`tokens` 等 |
@@ -148,7 +148,7 @@ QuotaRadar 用一个看板回答五个问题：**还有多少、已经用了多�
 接入每个平台前先完成一次 capability spike，并维护能力矩阵。连接向导在用户输入凭据前，必须明确告知“该平台哪些指标能自动同步、哪些只能手动或估算”。
 
 | 数据类别 | 平台示例（以当前官方文档与实测为准） | 获取难度 | 推荐方案 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 预付余额 / credits | OpenRouter、DeepSeek、Moonshot、SiliconFlow 等 | 低 | 服务端使用只读 API Key 定时查询 |
 | API 账单 / 用量成本 | OpenAI、Anthropic 等提供 usage / cost 报表的平台 | 中 | 使用具备 admin 或 usage 权限的 Key，小时或日级拉取 |
 | 订阅套餐窗口额度 | Claude Pro/Max、ChatGPT/Codex、GitHub Copilot 等 | 高 | 多数暂无面向个人的稳定公开配额 API；通过官方 OAuth 或本地 Agent 尽力而为 |
@@ -219,7 +219,7 @@ flowchart LR
 ### 4.2 模块职责
 
 | 模块 | 职责 | 关键约束 |
-|---|---|---|
+| --- | --- | --- |
 | Web 看板 | 总览、平台卡片、历史曲线、连接管理、告警规则 | 不接触平台密钥；展示来源与新鲜度 |
 | API / BFF | 认证、看板读模型、连接管理、OAuth 回调、Agent 配对、SSE | 不直接请求服务商接口 |
 | 同步调度器 | 按连接能力、轮询周期、退避策略生成任务 | 带随机抖动，避免整点惊群 |
@@ -332,7 +332,7 @@ interface Observation {
 ### 6.2 轮询周期
 
 | 类型 | 建议周期 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | 预付余额 / credits | 5–15 分钟 | 接口轻量；临近阈值时缩短 |
 | API 用量 / 账单成本 | 30–60 分钟 | 平台通常按小时或日聚合，无需高频 |
 | 订阅套餐窗口 | 5–15 分钟 | 经本地 Agent 或官方 OAuth 获取 |
@@ -377,7 +377,7 @@ interface Observation {
 ### 7.1 核心表
 
 | 表 | 关键字段 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `users` | `id`, `display_name`, `created_at` | MVP 单用户可仅保留一条本地用户记录 |
 | `connections` | `id`, `provider_id`, `external_account_id`, `auth_type`, `capabilities`, `status`, `poll_interval_seconds`, `last_success_at`, `last_error_code` | 一个平台账户的连接配置与健康状态 |
 | `credentials` | `connection_id`, `ciphertext`, `nonce`, `key_version`, `scopes`, `expires_at` | 与业务表分离；仅 Worker 可读 |
@@ -417,7 +417,7 @@ interface Observation {
 所有接口返回 JSON，错误使用统一结构 `{ code, message, requestId }`。本地模式使用会话 Cookie 或本地访问令牌；云端模式后续接入 OIDC。
 
 | 方法与路径 | 用途 |
-|---|---|
+| --- | --- |
 | `GET /api/providers` | 平台目录、认证方式、能力矩阵与限制说明 |
 | `GET /api/dashboard` | 总览摘要、平台卡片、需关注项、最后同步时间 |
 | `GET /api/connections` | 连接列表与健康状态 |
@@ -493,7 +493,7 @@ interface Observation {
 ### 10.2 告警规则类型
 
 | 规则 | 触发条件 |
-|---|---|
+| --- | --- |
 | 低余额 | `cash_balance` 的 `remaining` 低于固定阈值（按币种配置） |
 | 额度使用率 | 固定周期桶的 `used / limit` 超过阈值（如 80% / 95%） |
 | 预计重置前耗尽 | 滚动或固定窗口的预计耗尽时间早于 `resetAt` 且置信度足够 |
@@ -515,7 +515,7 @@ interface Observation {
 ### 11.1 威胁与控制
 
 | 资产 / 风险 | 控制措施 |
-|---|---|
+| --- | --- |
 | 平台 API Key / OAuth Token 泄露 | 每连接独立 DEK，AES-256-GCM 加密；KEK 存于环境变量、系统 Keychain 或 KMS，不与数据库同处；密钥版本化并支持轮换 |
 | 凭据进入日志或前端 | 日志统一脱敏；API 永不返回明文；前端只在内存中短暂持有用户输入；错误信息不包含请求头和响应原文 |
 | 本地 Agent 被冒充 | 一次性配对码 + 可撤销的 Agent 令牌 + 过期轮换；令牌存系统 Keychain；云端模式可加 mTLS |
@@ -552,7 +552,7 @@ interface Observation {
 仓库当前为空，建议直接采用 TypeScript 单仓，减少前端、API、连接器之间的类型重复。
 
 | 层 | 建议 |
-|---|---|
+| --- | --- |
 | 前端 | Next.js + React + Tailwind CSS + ECharts / Recharts |
 | 后端 | Fastify 或 NestJS 模块化单体；Zod 校验；OpenAPI 文档 |
 | 异步任务 | pg-boss（基于 PostgreSQL）或 BullMQ + Redis；MVP 优先 pg-boss 减少依赖 |
@@ -585,20 +585,20 @@ docs/
 
 ### 12.3 部署形态
 
-**本地优先模式（默认）**
+#### 本地优先模式（默认）
 
 - Docker Compose 启动 `web`、`api`、`worker`、`postgres`；
 - 默认只监听 `127.0.0.1`，首次启动生成本地访问令牌；
 - 主密钥通过系统 Keychain、环境文件（权限 600）或 Docker secret 注入；
 - 备份为加密的数据库导出；主密钥不与备份存放在同一位置。
 
-**家庭服务器模式**
+#### 家庭服务器模式
 
 - 部署在同一局域网主机，反向代理启用 TLS；
 - 必须启用登录认证，不裸露数据库和 Worker 管理端口；
 - 用户电脑安装 Agent 时，Agent 只主动向服务端发起出站连接。
 
-**云端 SaaS 模式（后续）**
+#### 云端 SaaS 模式（后续）
 
 - 增加多租户隔离（行级隔离或独立 schema）、每租户 KMS 密钥、OIDC 登录、OAuth 回调域名、审计与配额；
 - 本地 Agent 仍保持只出站、可撤销、最小权限；
@@ -692,7 +692,7 @@ LOG_LEVEL=info
 ## 15. 风险与应对
 
 | 风险 | 影响 | 应对 |
-|---|---|---|
+| --- | --- | --- |
 | 平台无公开额度 API 或接口变更 | 部分平台无法自动同步或突然失效 | 能力矩阵提前告知；手动降级；连接器健康告警；fixture 契约测试；原始快照回放 |
 | 非官方采集引发条款或封号风险 | 用户账户受损、产品不可用 | 官方接口优先；实验能力默认关闭、逐平台评估、明确风险提示；不绕过访问控制 |
 | 额度口径误读 | 用户做出错误决策 | 强制 QuotaBucket 分类；不跨口径求和；缺失、估算、过期显式标注 |

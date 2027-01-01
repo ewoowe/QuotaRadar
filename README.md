@@ -36,7 +36,7 @@
 运行时状态全部在进程内存中，凭据与登录态只落在本机文件：
 
 | 模块 | 取数方式 | 内存状态 | 新鲜度与降级 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `QuotaService` | 手动 Cookie 服务端请求，或扩展/Playwright 推送快照 | 一个优先快照槽位 + Cookie 结果缓存 | 优先快照覆盖 Cookie 查询；Cookie 缓存 TTL 为 `QUOTA_CACHE_TTL_SECONDS`；优先快照超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记 `stale: true`；失败时保留上次快照，401 清除 Cookie 缓存 |
 | `DeepSeekService` | 官方 `GET /user/balance`（Bearer API Key） | 按 `QUOTA_CACHE_TTL_SECONDS`（默认 60 秒）缓存 | `force: true` 绕过缓存；失败保留旧快照并标记过期，401 清除缓存 |
 | `TraeService` / `QoderService` / `DoubaoWorkService` / `LoomyService` | 仅接收各自 Playwright Collector（或 Qoder / 豆包工作 / Loomy Cookie 直连）采集结果 | 最近一次快照 | 超过同一个 `ingestStaleAfterMs` 标记 `stale: true`；无快照时返回 `not_configured` |
@@ -55,7 +55,7 @@
 WorkBuddy 的「套餐与用量」页面使用网页登录态访问未公开的计费接口，官方目前没有面向个人账户的额度查询 API。项目提供三种接入方式：
 
 | 方式 | 是否需要复制 Cookie | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | **Playwright 浏览器采集（推荐，可自动）** | 不需要 | 后端启动真实 Chrome，首次在页面显示二维码扫码登录；登录态保存在本机浏览器 Profile，之后按间隔自动采集，无需每次手动点击 |
 | 浏览器扩展 | 不需要 | 在你已登录的 WorkBuddy 标签页内取数，只把额度结果发送给本机；目前需要每次点击扩展同步 |
 | 手动 Cookie（备用） | 需要 | 服务端直接调用 WorkBuddy 接口；若运行环境与浏览器网络不一致，可能被 WorkBuddy 拒绝（401） |
@@ -217,7 +217,7 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 - Profile 目录和登录标记文件在 `.secrets/` 下，已被 `.gitignore` 忽略，不会上传 Cookie。删除 `.secrets/workbuddy-profile/` 和 `.secrets/workbuddy-playwright-session.json` 即可退出登录。
 - 测试命令：`npm test` 覆盖了 API 路由与归一化；真实扫码登录依赖你的微信与 WorkBuddy 账号，需要在浏览器中实际完成。
 
-**内存优化**
+#### 内存优化
 
 - 后端不会常驻浏览器：定时采集和手动采集都是按需启动 Chrome，采集完成后立即 `context.close()`，空闲时没有 Playwright/Chrome 进程。
 - 定时/手动采集不会加载完整 WorkBuddy SPA：Playwright 在官方 `https://www.workbuddy.cn/profile/plans-usage` 地址上返回一个极简的同源空 HTML（URL、Origin、Referer、Cookie 与正常页面一致），然后只执行三个额度接口请求，不加载 React、监控、图片或字体。
@@ -230,20 +230,20 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 
 扩展是 Chromium / Firefox 通用版本（MV3，`api = browser ?? chrome`），支持 Chrome、Edge 与 Firefox 128+。
 
-**Chrome / Edge**
+#### Chrome / Edge
 
 1. 地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
 2. 打开右上角「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择项目中的 `extension/` 目录。
 
-**Firefox**
+#### Firefox
 
 1. 地址栏打开 `about:debugging#/runtime/this-firefox`。
 2. 点击「临时载入附加组件」，选择 `extension/manifest.json`。
 3. Firefox 的临时附加组件在浏览器重启后会失效，需要重新载入。若要长期使用，需要用 Mozilla 账号在 addons.mozilla.org 签名（可选 unlisted 自分发），或在 Firefox Developer Edition / ESR 中按企业策略允许未签名扩展；本项目目前未提供已签名安装包。
 4. 请保持 WorkBuddy 标签页为当前标签页再点击扩展图标（Firefox 通过 `activeTab` 授权访问当前页面）。
 
-**首次同步**
+#### 首次同步
 
 1. 在浏览器登录并打开 <https://www.workbuddy.cn/profile/plans-usage>，确认页面能看到「套餐与用量」。
 2. 保持该标签页为当前标签页，点击浏览器工具栏的 **QuotaRadar** 扩展图标。地址确认是 `http://127.0.0.1:3000`（如修改了端口请同步修改），点击「同步到 QuotaRadar」。
@@ -261,7 +261,7 @@ npm run start:prod
 常用脚本：
 
 | 命令 | 说明 |
-|---|---|
+| --- | --- |
 | `npm run dev` | 开发模式（Node watch + tsx） |
 | `npm run start` | 以 tsx 运行源码 |
 | `npm run build` | 编译到 `dist/` |
@@ -271,7 +271,7 @@ npm run start:prod
 
 ## 数据流
 
-**WorkBuddy · Playwright 模式（后端真实浏览器）**
+### WorkBuddy · Playwright 模式（后端真实浏览器）
 
 ```text
 看板点击「启动 Playwright 登录」/ 后台定时器
@@ -281,7 +281,7 @@ npm run start:prod
             └─ buildWorkBuddySnapshotFromIngest 归一化 → QuotaService 内存优先快照 → 看板展示
 ```
 
-**WorkBuddy · 浏览器扩展模式（手动上报）**
+### WorkBuddy · 浏览器扩展模式（手动上报）
 
 ```text
 浏览器已登录的 workbuddy.cn 页面
@@ -291,7 +291,7 @@ npm run start:prod
                  └─ GET /api/quota 与看板展示
 ```
 
-**DeepSeek（官方余额 API）**
+### DeepSeek（官方余额 API）
 
 ```text
 .api_key 文件 / DEEPSEEK_API_KEY 环境变量
@@ -299,7 +299,7 @@ npm run start:prod
        └─ normalizeDeepSeekBalance → 内存缓存（QUOTA_CACHE_TTL_SECONDS）→ GET /api/deepseek/quota
 ```
 
-**Trae（Playwright 网页用量）**
+### Trae（Playwright 网页用量）
 
 ```text
 看板点击「启动 Trae 扫码登录」/ 后台定时器
@@ -309,7 +309,7 @@ npm run start:prod
             └─ normalizeTraeSnapshot → TraeService 内存快照 → GET /api/trae/quota 与看板展示
 ```
 
-**Qoder CN（Playwright 网页用量）**
+### Qoder CN（Playwright 网页用量）
 
 ```text
 看板点击「启动 Qoder CN 登录」/ 后台定时器
@@ -320,7 +320,7 @@ npm run start:prod
             └─ normalizeQoderSnapshot → QoderService 内存快照 → GET /api/qoder/quota 与看板展示
 ```
 
-**Loomy（网页积分与用量）**
+### Loomy（网页积分与用量）
 
 ```text
 看板点击「启动 Loomy 登录」/ 后台定时器 / 保存 Cookie
@@ -367,7 +367,7 @@ chmod 600 .secrets/workbuddy.cookie
 ## 配置项
 
 | 环境变量 | 默认值 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `HOST` | `127.0.0.1` | 监听地址；本地使用不要改成 `0.0.0.0` |
 | `PORT` | `3000` | 监听端口；若修改，扩展里的本机地址也要同步修改 |
 | `LOG_LEVEL` | `info` | 日志级别；`silent` 可关闭日志 |
@@ -399,7 +399,7 @@ chmod 600 .secrets/workbuddy.cookie
 ## API
 
 | 方法与路径 | 说明 |
-|---|---|
+| --- | --- |
 | `GET /healthz` | 健康检查 |
 | `GET /api/quota` | 读取当前额度封装；有优先快照时返回最近一次上报/采集的数据 |
 | `POST /api/quota/refresh` | Cookie 模式强制查询；有优先快照时返回当前快照 |
@@ -600,7 +600,7 @@ docs/
 ## 排错
 
 | 现象 | 处理 |
-|---|---|
+| --- | --- |
 | 页面提示 `NetworkError` / 「无法连接 QuotaRadar 本地服务」 | 后端没有运行，或页面是通过静态文件预览打开的。在项目根目录保持 `npm run dev` 运行，并通过 `http://127.0.0.1:3000` 访问 |
 | 扩展提示「没有找到已打开的 WorkBuddy 页面」 | 先在浏览器打开并登录 `https://www.workbuddy.cn/profile/plans-usage`，再点击扩展图标 |
 | 扩展提示 WorkBuddy 返回 401 | 在 WorkBuddy 页面确认能看到「套餐与用量」；必要时退出后重新登录，再刷新页面同步 |
