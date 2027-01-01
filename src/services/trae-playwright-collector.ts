@@ -12,6 +12,12 @@ import {
 } from "../providers/trae/in-page.js";
 import { normalizeTraeSnapshot } from "../providers/trae/normalize.js";
 import { chromiumMemoryArgs, type PlaywrightStatus } from "./playwright-collector.js";
+import {
+  captureAuthCookies,
+  clearPlaywrightCookieJar,
+  restoreAuthCookies,
+  writePlaywrightCookieJar,
+} from "./playwright-cookie-jar.js";
 import type { TraeService } from "./trae-service.js";
 
 export type TraePlaywrightStatus = PlaywrightStatus;
@@ -64,6 +70,7 @@ function getTraeWindowRange(now = new Date()): { startDate: string; endDate: str
 export class TraePlaywrightCollector implements TraePlaywrightController {
   private readonly profileDir: string;
   private readonly markerPath: string;
+  private readonly cookieJarPath: string;
   private readonly debugLogPath: string;
   private readonly headless: boolean;
   private readonly channel: string;
@@ -99,6 +106,10 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
     this.markerPath = path.join(
       path.dirname(options.profileDir),
       "trae-playwright-session.json",
+    );
+    this.cookieJarPath = path.join(
+      path.dirname(options.profileDir),
+      "trae-playwright-cookies.json",
     );
     this.debugLogPath = path.join(
       path.dirname(options.profileDir),
@@ -184,6 +195,7 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
     }
     await rm(this.profileDir, { recursive: true, force: true }).catch(() => undefined);
     await this.clearMarker();
+    await clearPlaywrightCookieJar(this.cookieJarPath);
     this.traeService.clearSnapshot();
     this.loggedIn = false;
     this.loginState = "idle";
@@ -568,6 +580,7 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
     if (reset) {
       await rm(this.profileDir, { recursive: true, force: true });
       await this.clearMarker();
+      await clearPlaywrightCookieJar(this.cookieJarPath);
       this.traeService.clearSnapshot();
       this.loggedIn = false;
       this.lastSyncAt = null;
@@ -583,6 +596,7 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
         return this.getStatus();
       }
       this.loginContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "trae.cn");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
       this.latestAuthHeader = null;
@@ -813,7 +827,9 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
 
     const context = this.loginContext;
     this.loginContext = null;
+    let cookies: Awaited<ReturnType<typeof captureAuthCookies>> = [];
     if (context) {
+      cookies = await captureAuthCookies(context, "trae.cn").catch(() => []);
       await Promise.race([context.close().catch(() => undefined), sleep(5_000)]);
     }
 
@@ -829,6 +845,9 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
       this.loginError = null;
       this.screenshot = null;
       this.screenshotVersion = null;
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "trae.cn");
+      }
       await this.writeMarker(this.lastSyncAt);
       this.appendLoginDebug("login_finished", { ok: true, lastSyncAt: this.lastSyncAt });
       this.touch();
@@ -851,6 +870,7 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
     try {
       context = await this.launchPersistentContext("sync");
       this.syncContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "trae.cn");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
       this.latestAuthHeader = null;
@@ -936,6 +956,7 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
           this.screenshot = null;
           this.screenshotVersion = null;
           await this.clearMarker();
+          await clearPlaywrightCookieJar(this.cookieJarPath);
           this.traeService.clearSnapshot();
           this.touch();
           return {
@@ -961,6 +982,10 @@ export class TraePlaywrightCollector implements TraePlaywrightController {
         this.loginState = "idle";
         this.loginMessage = null;
         this.loginError = null;
+      }
+      const cookies = await captureAuthCookies(context, "trae.cn").catch(() => []);
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "trae.cn");
       }
       await this.writeMarker(this.lastSyncAt);
       this.touch();

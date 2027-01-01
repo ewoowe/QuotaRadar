@@ -1,13 +1,23 @@
-import { access, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
 import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
 import { AntDigitalPlaywrightCollector } from "../src/services/antdigital-playwright-collector.js";
+import { PlaywrightWorkBuddyCollector } from "../src/services/playwright-collector.js";
+import { writePlaywrightCookieJar } from "../src/services/playwright-cookie-jar.js";
 import { AntDigitalService } from "../src/services/antdigital-service.js";
 import { QiniuPlaywrightCollector } from "../src/services/qiniu-playwright-collector.js";
 import { QiniuService } from "../src/services/qiniu-service.js";
+import { QuotaService } from "../src/services/quota-service.js";
+import { TraePlaywrightCollector } from "../src/services/trae-playwright-collector.js";
+import { TraeService } from "../src/services/trae-service.js";
+import {
+  createFreeAccounts,
+  createPaidAccounts,
+  createSummaryData,
+} from "./fixtures/workbuddy.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const TEMP_ROOT = path.join(
@@ -67,6 +77,89 @@ const browserMock = vi.hoisted(() => {
           }
         },
         waitForTimeout: async () => undefined,
+        title: async () => "Trae",
+        reload: async () => undefined,
+        waitForSelector: async () => undefined,
+        screenshot: async () => Buffer.from("png"),
+        locator: () => ({
+          first: () => ({
+            count: async () => 0,
+            isVisible: async () => false,
+            screenshot: async () => Buffer.from("png"),
+          }),
+          last: () => ({
+            count: async () => 0,
+            isVisible: async () => false,
+            screenshot: async () => Buffer.from("png"),
+          }),
+        }),
+        on: (event: string, handler: (value: unknown) => void) => {
+          if (event === "request") {
+            handler({
+              url: () => "https://api.trae.cn/trae/api/v2/pay/user_current_entitlement_list",
+              headers: () => ({ authorization: "Cloud-IDE-JWT test-jwt" }),
+            });
+          }
+        },
+        evaluate: async (expression: string) => {
+          const hasCookie = (name: string) =>
+            this.cookieStore.some(
+              (cookie) => cookie.name === name && cookie.value !== "",
+            );
+          if (expression.includes("get-user-resource-summary")) {
+            if (!hasCookie("wb_session")) {
+              return {
+                ok: false,
+                code: "AUTH_REQUIRED",
+                message: "WorkBuddy 登录态无效。",
+              };
+            }
+            return {
+              ok: true,
+              payload: {
+                summary: { code: 0, data: createSummaryData() },
+                freePackages: { code: 0, data: { Accounts: createFreeAccounts() } },
+                paidPackages: { code: 0, data: { Accounts: createPaidAccounts() } },
+              },
+            };
+          }
+          if (expression.includes("CheckLogin")) {
+            return hasCookie("trae_session")
+              ? { ok: true }
+              : { ok: false, code: "AUTH_REQUIRED", message: "Trae 尚未登录。" };
+          }
+          if (expression.includes("user_current_entitlement_list")) {
+            if (!hasCookie("trae_session")) {
+              return {
+                ok: false,
+                code: "AUTH_REQUIRED",
+                message: "Trae 登录态已失效。",
+              };
+            }
+            return {
+              ok: true,
+              payload: {
+                entitlement: {
+                  user_entitlement_pack_list: [
+                    {
+                      display_desc: "Pro 会员",
+                      entitlement_base_info: {
+                        ent_status: 1,
+                        quota: { credits_limit: 1000 },
+                      },
+                      usage: { credits_amount: 250 },
+                    },
+                  ],
+                },
+                usageWindow: { total_usage_amount: 12.5 },
+                usageWindowError: null,
+                windowStartDate: "2026-12-02",
+                windowEndDate: "2026-12-31",
+              },
+            };
+          }
+          return { ok: false, code: "UPSTREAM_ERROR", message: "unexpected expression" };
+        },
         url: () => this.currentUrl,
       };
     }
@@ -314,6 +407,108 @@ describe("QR login session persistence", () => {
     expect(envelope).toMatchObject({ status: "ok" });
     expect(fetcher.fetchQuota).toHaveBeenLastCalledWith("ant_session=ant-session");
     expect(browserMock.launched.map((item) => item.login)).toEqual([true, false]);
+
+    await collector.clearCredentials();
+    await expect(access(jarPath)).rejects.toThrow();
+  });
+
+  it("restores a WorkBuddy session cookie on the next sync and clears it with credentials", async () => {
+    const profileDir = path.join(TEMP_ROOT, "workbuddy-profile");
+    const jarPath = path.join(TEMP_ROOT, "workbuddy-playwright-cookies.json");
+    await mkdir(profileDir, { recursive: true });
+    await writeFile(
+      path.join(TEMP_ROOT, "workbuddy-playwright-session.json"),
+      JSON.stringify({ lastSuccessAt: NOW.toISOString() }),
+      "utf8",
+    );
+    await writePlaywrightCookieJar(
+      jarPath,
+      [
+        {
+          name: "wb_session",
+          value: "workbuddy-session",
+          domain: ".workbuddy.cn",
+          path: "/",
+          expires: -1,
+          httpOnly: true,
+          secure: true,
+          sameSite: "Lax",
+        },
+      ],
+      "workbuddy.cn",
+    );
+    const quotaService = new QuotaService({
+      cookieSource: {
+        getCookie: async () => null,
+        describe: () => "empty-workbuddy-cookie",
+        setCredential: () => undefined,
+      },
+      fetcher: {
+        fetchQuota: vi.fn(async () => {
+          throw new Error("direct fetch should not be used");
+        }),
+      },
+      cacheTtlMs: 60_000,
+      now: () => new Date(NOW),
+    });
+    const collector = new PlaywrightWorkBuddyCollector({
+      profileDir,
+      headless: true,
+      channel: "chrome",
+      executablePath: undefined,
+      pollIntervalMs: 0,
+      loginTimeoutMs: 60_000,
+      quotaService,
+      now: () => new Date(NOW),
+    });
+
+    const envelope = await collector.syncNow();
+    expect(envelope).toMatchObject({ status: "ok" });
+    expect(browserMock.persistent.get(profileDir)).toEqual([]);
+
+    await collector.clearCredentials();
+    await expect(access(jarPath)).rejects.toThrow();
+  });
+
+  it("restores a Trae session cookie on the next sync and clears it with credentials", async () => {
+    const profileDir = path.join(TEMP_ROOT, "trae-profile");
+    const jarPath = path.join(TEMP_ROOT, "trae-playwright-cookies.json");
+    await mkdir(profileDir, { recursive: true });
+    await writeFile(
+      path.join(TEMP_ROOT, "trae-playwright-session.json"),
+      JSON.stringify({ lastSuccessAt: NOW.toISOString() }),
+      "utf8",
+    );
+    await writePlaywrightCookieJar(
+      jarPath,
+      [
+        {
+          name: "trae_session",
+          value: "trae-session",
+          domain: ".trae.cn",
+          path: "/",
+          expires: -1,
+          httpOnly: true,
+          secure: true,
+          sameSite: "Lax",
+        },
+      ],
+      "trae.cn",
+    );
+    const collector = new TraePlaywrightCollector({
+      profileDir,
+      headless: true,
+      channel: "chrome",
+      executablePath: undefined,
+      pollIntervalMs: 0,
+      loginTimeoutMs: 60_000,
+      traeService: new TraeService({ now: () => new Date(NOW) }),
+      now: () => new Date(NOW),
+    });
+
+    const envelope = await collector.syncNow();
+    expect(envelope).toMatchObject({ status: "ok" });
+    expect(browserMock.persistent.get(profileDir)).toEqual([]);
 
     await collector.clearCredentials();
     await expect(access(jarPath)).rejects.toThrow();

@@ -89,8 +89,8 @@ WorkBuddy 的「套餐与用量」页面使用网页登录态访问未公开的�
 已核对 Trae 官方文档：TRAE 企业版 OpenAPI 仅向企业旗舰版管理员开放（`app_id` / `app_secret` + 企业权限），个人版用量页 `https://www.trae.cn/dashboard#usage` 没有公开 API。因此 Trae 采用与 WorkBuddy 相同的 Playwright 网页采集方式：
 
 - 首次登录：点击 Trae 标签页的「启动 Trae 扫码登录」，后端打开 `https://www.trae.cn/dashboard#usage` 并展示豆包 / 飞书 App 登录二维码；扫码成功后自动采集一次。
-- 登录态保存在 `.secrets/trae-profile/`（标记文件 `.secrets/trae-playwright-session.json`），之后按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
-- 凭据管理：Trae 用量接口除了 Cookie 还需要页面请求头 `Cloud-IDE-JWT`，因此不使用粘贴 Cookie / API Key 的直连方式，改以扫码登录产生的本机浏览器 Profile 作为凭据；页面提供「清除凭据」按钮，可清理 `.secrets/trae-profile/`、登录标记、二维码截图与内存快照并返回扫码登录页。登录态失效（`TRAE_AUTH_REQUIRED`）时同样会清空旧快照与登录标记并回到登录页，避免继续展示旧账户数据；重新扫码即可提供新的登录态。
+- 登录态保存在 `.secrets/trae-profile/`（标记文件 `.secrets/trae-playwright-session.json`，会话 Cookie 另存为 `.secrets/trae-playwright-cookies.json`，权限 600），之后按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
+- 凭据管理：Trae 用量接口除了 Cookie 还需要页面请求头 `Cloud-IDE-JWT`，因此不使用粘贴 Cookie / API Key 的直连方式，改以扫码登录产生的本机浏览器 Profile 作为凭据；页面提供「清除凭据」按钮，可清理 `.secrets/trae-profile/`、登录标记、会话 Cookie 文件、二维码截图与内存快照并返回扫码登录页。登录态失效（`TRAE_AUTH_REQUIRED`）时同样会清空旧快照与登录标记并回到登录页，避免继续展示旧账户数据；重新扫码即可提供新的登录态。
 - 展示内容：剩余积分 / 总积分 / 已用积分、当前套餐名称与到期时间、近 30 天消耗（`query_user_usage_window`）以及当前积分包列表（来自 `user_current_entitlement_list`）。
 - 限制：Trae 个人用量接口属于网页私有接口（页面内 `Cloud-IDE-JWT` + Cookie），非官方公开 API，可能随平台改版失效；详细明细以官方页面为准。
 - 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `TRAE_PROFILE_DIR` 控制。
@@ -130,11 +130,11 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 
 蚂蚁数科 MaaS 的 `https://maas.antdigital.com/console/token-plan-agent`（「我的订阅」→ Token Plan for Agent）没有面向个人账户的公开额度 API。QuotaRadar 支持**支付宝扫码登录（Playwright 持久化会话）**与**备用 Cookie 直连**两种方式读取同一套私有接口，展示可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细（总量、已用、剩余、有效期、来源、扣减状态）。
 
-- 扫码登录（推荐）：在蚂蚁数科 MaaS 标签页点击「启动蚂蚁数科扫码登录」，后端用 Playwright 打开 `https://maas.antdigital.com/console/token-plan-agent`，未登录时跳转到数字科技统一登录页（`cloudauth.cloud.alipay.com`，默认「支付宝快捷扫码登录」）。无头模式下看板展示登录二维码（截取登录页的二维码 canvas），用支付宝 App 扫码并在手机上确认，页面跳回 `maas.antdigital.com` 后自动采集额度并持久化登录态到 `.secrets/antdigital-profile`，之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集；需要账密 / 手机号登录时设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口切换登录方式。
+- 扫码登录（推荐）：在蚂蚁数科 MaaS 标签页点击「启动蚂蚁数科扫码登录」，后端用 Playwright 打开 `https://maas.antdigital.com/console/token-plan-agent`，未登录时跳转到数字科技统一登录页（`cloudauth.cloud.alipay.com`，默认「支付宝快捷扫码登录」）。无头模式下看板展示登录二维码（截取登录页的二维码 canvas），用支付宝 App 扫码并在手机上确认，页面跳回 `maas.antdigital.com` 后自动采集额度并把登录态持久化到 `.secrets/antdigital-profile` 与 `.secrets/antdigital-playwright-cookies.json`（会话 Cookie 文件，权限 600），之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集；需要账密 / 手机号登录时设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口切换登录方式。
 - 扫码登录生命周期：等待登录时看板显示二维码与「刷新登录页」「取消登录」；登录成功后显示「立即采集」「重新登录」「清除凭据」；登录等待超时或会话失效时返回登录/接入页，需要重新扫码。重新登录会重建 Profile 并清空旧会话与缓存。
 - 直连 Cookie（备用，无需启动浏览器）：在蚂蚁数科 MaaS 标签页的接入指引（或登录失效提示）中**粘贴 Cookie 到页面输入框**，点击「保存并采集」，后端会先清理旧 Playwright 会话，再校验（拒绝 Set-Cookie 响应头与空内容）并写入 `.secrets/antdigital.cookie`（权限 600），随后立即调用 `GET /onexapi/common/spi/userInfo` → `GET /api/v1/tenants/{tenantId}/credit/plan/overview` → `GET /api/v1/tenants/{tenantId}/credit/plan/packages` 采集一次；也可以手动写入该文件或设置环境变量 `ANTDIGITAL_COOKIE`。
 - Cookie 获取：在浏览器登录 `https://maas.antdigital.com/console/token-plan-agent`（数字科技统一登录，支持支付宝扫码 / 账密 / 手机号），打开开发者工具 Network，刷新页面，从任一发往 `maas.antdigital.com` 的请求（如 `/onexapi/common/spi/userInfo`）的 Request Headers 复制完整 `Cookie` 请求头。Cookie 等同于登录态，请勿提交到 Git。
-- 失效与清理：Cookie 无效或登录态过期时接口返回 `ANTDIGITAL_AUTH_REQUIRED`，Playwright 采集鉴权失败时清空当前快照、登录标记与 Profile 登录状态并返回 `expired`；看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/antdigital.cookie`、运行时覆盖、`.secrets/antdigital-profile`、登录标记与内存快照并返回登录/接入页。
+- 失效与清理：Cookie 无效或登录态过期时接口返回 `ANTDIGITAL_AUTH_REQUIRED`，Playwright 采集鉴权失败时清空当前快照、登录标记与 Profile 登录状态并返回 `expired`；看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/antdigital.cookie`、运行时覆盖、`.secrets/antdigital-profile`、登录标记、会话 Cookie 文件与内存快照并返回登录/接入页。
 - 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `ANTDIGITAL_PROFILE_DIR` 控制。
 - 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [蚂蚁数科 MaaS 官方 Token Plan 页面](https://maas.antdigital.com/console/token-plan-agent) 为准。
 
@@ -142,12 +142,12 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 
 七牛云控制台财务中心的 `https://portal.qiniu.com/financial/orders/respack-mgr/all`（资源包管理）没有面向个人账户的公开额度 API。QuotaRadar 支持**微信扫码登录（Playwright 持久化会话）**与**备用 Cookie 直连**两种方式读取同一套门户私有接口，展示有效资源包余量（按主计量单位汇总）、资源包数量与 30 天内到期提醒、当月资源包用量（累计结余 / 本月已用 / 本月剩余）以及资源包明细（名称、状态、类型、区域、可用时段、有效期、分配方式、订单号、总量 / 已用 / 剩余）。
 
-- 扫码登录（推荐）：在七牛云标签页点击「启动七牛云扫码登录」，后端用 Playwright 打开 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，未登录时依次跳转到门户 `/signin` 与七牛云 SSO 登录页（`sso.qiniu.com`）。登录页默认是账号密码登录；无头模式会自动点击「微信登录」并把图片 `img.qr_code_img` 二维码截到看板，用微信扫一扫确认后页面回调 `portal.qiniu.com`，自动采集资源包与当月用量并持久化登录态到 `.secrets/qiniu-profile`，之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集；需要账号密码 / 短信验证码登录时设置 `PLAYWRIGHT_HEADLESS=false`，在有头窗口操作即可（看板展示登录页整页截图）。
+- 扫码登录（推荐）：在七牛云标签页点击「启动七牛云扫码登录」，后端用 Playwright 打开 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，未登录时依次跳转到门户 `/signin` 与七牛云 SSO 登录页（`sso.qiniu.com`）。登录页默认是账号密码登录；无头模式会自动点击「微信登录」并把图片 `img.qr_code_img` 二维码截到看板，用微信扫一扫确认后页面回调 `portal.qiniu.com`，自动采集资源包与当月用量并把登录态持久化到 `.secrets/qiniu-profile` 与 `.secrets/qiniu-playwright-cookies.json`（会话 Cookie 文件，权限 600），之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集；需要账号密码 / 短信验证码登录时设置 `PLAYWRIGHT_HEADLESS=false`，在有头窗口操作即可（看板展示登录页整页截图）。
 - 扫码登录生命周期：等待登录时看板显示二维码与「刷新登录页」「取消登录」；登录成功后显示「立即采集」「重新登录」「清除凭据」；登录等待超时或会话失效时返回登录/接入页，需要重新扫码。重新登录会清理旧 Cookie、重建 Profile 并清空旧会话与缓存。
 - 直连 Cookie（备用，无需启动浏览器）：在七牛云标签页的接入指引（或登录失效提示）中**粘贴 Cookie 到页面输入框**，点击「保存并采集」，后端会先清理旧 Playwright 会话，再校验（拒绝 Set-Cookie 响应头与空内容）并写入 `.secrets/qiniu.cookie`（权限 600），随后立即调用 `POST /api/proxy/finance/janus/api/proxy/respack/v1/respack/list`（按 `page_size=100` 最多翻 10 页）与 `GET /api/proxy/finance/janus/api/proxy/respack/v1/respack/month-overview` 采集一次；也可以手动写入该文件或设置环境变量 `QINIU_COOKIE`。
 - Cookie 获取：在浏览器登录 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，打开开发者工具 Network，刷新页面，从任一发往 `portal.qiniu.com` 的请求（如 `respack/list` 或 `month-overview`）的 Request Headers 复制完整 `Cookie` 请求头。Cookie 等同于登录态，请勿提交到 Git。
 - 数据口径：主卡片从有效资源包（使用中 / 未开始）中选取数量最多的计量单位（如 `GB`、`万次`）汇总总量、已用与剩余；不会把不同计量单位直接相加，存在多个单位时会给出数据提示；已用完 / 已过期资源包不计入主卡片，但仍保留在资源包明细中。当月用量接口失败时仅影响当月用量区块并给出提示，资源包余量与明细正常显示。
-- 失效与清理：Cookie 无效或登录态过期时接口返回 `QINIU_AUTH_REQUIRED`，Playwright 采集鉴权失败时清空当前快照、登录标记与 Profile 登录状态并返回 `expired`；看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/qiniu.cookie`、运行时覆盖、`.secrets/qiniu-profile`、登录标记与内存快照并返回登录/接入页。
+- 失效与清理：Cookie 无效或登录态过期时接口返回 `QINIU_AUTH_REQUIRED`，Playwright 采集鉴权失败时清空当前快照、登录标记与 Profile 登录状态并返回 `expired`；看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/qiniu.cookie`、运行时覆盖、`.secrets/qiniu-profile`、登录标记、会话 Cookie 文件与内存快照并返回登录/接入页。
 - 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `QINIU_PROFILE_DIR` 控制。
 - 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [七牛云财务中心资源包页面](https://portal.qiniu.com/financial/orders/respack-mgr/all) 为准。
 
@@ -242,7 +242,7 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 1. 保持 `npm run dev`（或 `npm run start:prod`）运行，打开看板。
 2. 滚动到页面底部的 **Playwright 浏览器采集** 面板，点击「启动 Playwright 登录」。后端会启动浏览器、打开 WorkBuddy 官方登录页，并在面板中显示微信登录二维码（首次启动大约需要 15–25 秒）。
 3. 用手机微信扫码并确认登录。后端检测到登录成功后会自动在页面内采集一次额度，看板随即显示数据。
-4. 登录态保存在本机 `.secrets/workbuddy-profile/` 浏览器 Profile 中，之后后端会按 `PLAYWRIGHT_POLL_SECONDS`（默认 300 秒）自动采集。也可以在面板中点击「立即采集」，或在数据来源为 Playwright 时点击右上角「刷新额度」。
+4. 登录态保存在本机 `.secrets/workbuddy-profile/` 浏览器 Profile 与 `.secrets/workbuddy-playwright-cookies.json`（会话 Cookie 文件，权限 600）中，之后后端会按 `PLAYWRIGHT_POLL_SECONDS`（默认 300 秒）自动采集。也可以在面板中点击「立即采集」，或在数据来源为 Playwright 时点击右上角「刷新额度」。
 5. 登录失效时面板会提示需要重新登录，点击「重新扫码登录」即可；「重新登录」会清除当前 Profile 并重新生成二维码。
 
 说明：
@@ -250,7 +250,7 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 - 默认 `PLAYWRIGHT_HEADLESS=true`（无头模式），通过看板上的二维码截图扫码。若当前环境的风控拒绝无头浏览器，或你希望直接在有头窗口里登录，请设置 `PLAYWRIGHT_HEADLESS=false`；浏览器窗口会打开在**运行后端的那台机器**的显示器上（需要存在图形界面/显示环境）。
 - 二维码有效期有限，过期时点击「刷新二维码」会重新加载登录页；等待扫码默认超时 8 分钟（`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`）。
 - 需要保持后端运行；`PLAYWRIGHT_POLL_SECONDS=0` 可关闭定时采集，只保留手动「立即采集」。
-- Profile 目录和登录标记文件在 `.secrets/` 下，已被 `.gitignore` 忽略，不会上传 Cookie。删除 `.secrets/workbuddy-profile/` 和 `.secrets/workbuddy-playwright-session.json` 即可退出登录。
+- Profile 目录、登录标记与会话 Cookie 文件在 `.secrets/` 下，已被 `.gitignore` 忽略，不会上传。删除 `.secrets/workbuddy-profile/`、`.secrets/workbuddy-playwright-session.json` 和 `.secrets/workbuddy-playwright-cookies.json` 即可退出登录。
 - 测试命令：`npm test` 覆盖了 API 路由与归一化；真实扫码登录依赖你的微信与 WorkBuddy 账号，需要在浏览器中实际完成。
 
 #### 内存优化

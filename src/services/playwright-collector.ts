@@ -14,6 +14,12 @@ import {
   buildInPageCollectExpression,
   type InPageCollectResult,
 } from "../providers/workbuddy/in-page.js";
+import {
+  captureAuthCookies,
+  clearPlaywrightCookieJar,
+  restoreAuthCookies,
+  writePlaywrightCookieJar,
+} from "./playwright-cookie-jar.js";
 import type { QuotaService } from "./quota-service.js";
 
 export type PlaywrightLoginState =
@@ -111,6 +117,7 @@ function sleep(ms: number): Promise<void> {
 export class PlaywrightWorkBuddyCollector implements PlaywrightController {
   private readonly profileDir: string;
   private readonly markerPath: string;
+  private readonly cookieJarPath: string;
   private readonly headless: boolean;
   private readonly channel: string;
   private readonly executablePath: string | undefined;
@@ -144,6 +151,10 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
     this.markerPath = path.join(
       path.dirname(options.profileDir),
       "workbuddy-playwright-session.json",
+    );
+    this.cookieJarPath = path.join(
+      path.dirname(options.profileDir),
+      "workbuddy-playwright-cookies.json",
     );
     this.headless = options.headless;
     this.channel = options.channel;
@@ -326,6 +337,7 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
     }
     await rm(this.profileDir, { recursive: true, force: true }).catch(() => undefined);
     await this.clearMarker();
+    await clearPlaywrightCookieJar(this.cookieJarPath);
     this.quotaService.clearSnapshots();
     this.loggedIn = false;
     this.loginState = "idle";
@@ -419,6 +431,7 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
     if (reset) {
       await rm(this.profileDir, { recursive: true, force: true });
       await this.clearMarker();
+      await clearPlaywrightCookieJar(this.cookieJarPath);
       this.loggedIn = false;
       this.lastSyncAt = null;
     }
@@ -433,6 +446,7 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
         return this.getStatus();
       }
       this.loginContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "workbuddy.cn");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
 
@@ -598,7 +612,9 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
 
     const context = this.loginContext;
     this.loginContext = null;
+    let cookies: Awaited<ReturnType<typeof captureAuthCookies>> = [];
     if (context) {
+      cookies = await captureAuthCookies(context, "workbuddy.cn").catch(() => []);
       await Promise.race([context.close().catch(() => undefined), sleep(5_000)]);
     }
 
@@ -617,6 +633,9 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
       this.loginError = null;
       this.screenshot = null;
       this.screenshotVersion = null;
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "workbuddy.cn");
+      }
       await this.writeMarker(this.lastSyncAt);
       this.touch();
     } catch (error) {
@@ -637,6 +656,7 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
     try {
       context = await this.launchPersistentContext("sync");
       this.syncContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "workbuddy.cn");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
 
@@ -669,6 +689,7 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
           this.loginMessage = null;
           this.loginError = message;
           await this.clearMarker();
+          await clearPlaywrightCookieJar(this.cookieJarPath);
         }
         this.lastError = message;
         this.touch();
@@ -690,6 +711,10 @@ export class PlaywrightWorkBuddyCollector implements PlaywrightController {
         this.loginState = "idle";
         this.loginMessage = null;
         this.loginError = null;
+      }
+      const cookies = await captureAuthCookies(context, "workbuddy.cn").catch(() => []);
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "workbuddy.cn");
       }
       await this.writeMarker(this.lastSyncAt);
       this.touch();
