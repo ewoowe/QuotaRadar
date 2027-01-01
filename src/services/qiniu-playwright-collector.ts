@@ -15,6 +15,12 @@ import {
 import type { QiniuQuotaFetcher } from "../providers/qiniu/client.js";
 import { normalizeQiniuSnapshot } from "../providers/qiniu/normalize.js";
 import { chromiumMemoryArgs, type PlaywrightStatus } from "./playwright-collector.js";
+import {
+  captureAuthCookies,
+  clearPlaywrightCookieJar,
+  restoreAuthCookies,
+  writePlaywrightCookieJar,
+} from "./playwright-cookie-jar.js";
 import type { QiniuService } from "./qiniu-service.js";
 
 export type QiniuPlaywrightStatus = PlaywrightStatus;
@@ -77,6 +83,7 @@ function isQiniuPortalReady(rawUrl: string): boolean {
 export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
   private readonly profileDir: string;
   private readonly markerPath: string;
+  private readonly cookieJarPath: string;
   private readonly headless: boolean;
   private readonly channel: string;
   private readonly executablePath: string | undefined;
@@ -113,6 +120,10 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
     this.markerPath = path.join(
       path.dirname(options.profileDir),
       "qiniu-playwright-session.json",
+    );
+    this.cookieJarPath = path.join(
+      path.dirname(options.profileDir),
+      "qiniu-playwright-cookies.json",
     );
     this.headless = options.headless;
     this.channel = options.channel;
@@ -307,6 +318,7 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
     }
     await rm(this.profileDir, { recursive: true, force: true }).catch(() => undefined);
     await this.clearMarker();
+    await clearPlaywrightCookieJar(this.cookieJarPath);
     this.qiniuService.clearSnapshot();
     this.loggedIn = false;
     this.loginState = "idle";
@@ -588,6 +600,7 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
     if (reset) {
       await rm(this.profileDir, { recursive: true, force: true });
       await this.clearMarker();
+      await clearPlaywrightCookieJar(this.cookieJarPath);
       this.loggedIn = false;
       this.lastSyncAt = null;
       this.qiniuService.clearSnapshot();
@@ -612,6 +625,7 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
         return this.getStatus();
       }
       this.loginContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "qiniu.com");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
 
@@ -749,7 +763,9 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
 
     const context = this.loginContext;
     this.loginContext = null;
+    let cookies: Awaited<ReturnType<typeof captureAuthCookies>> = [];
     if (context) {
+      cookies = await captureAuthCookies(context, "qiniu.com").catch(() => []);
       await Promise.race([context.close().catch(() => undefined), sleep(5_000)]);
     }
 
@@ -763,6 +779,9 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
       this.loginError = null;
       this.screenshot = null;
       this.screenshotVersion = null;
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "qiniu.com");
+      }
       await this.writeMarker(this.lastSyncAt);
       this.touch();
     } catch (error) {
@@ -784,6 +803,7 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
     try {
       context = await this.launchPersistentContext("sync");
       this.syncContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "qiniu.com");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
 
@@ -823,6 +843,7 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
           this.loginError = message;
           this.lastSyncAt = null;
           await this.clearMarker();
+          await clearPlaywrightCookieJar(this.cookieJarPath);
         }
         this.lastError = message;
         this.touch();
@@ -840,6 +861,10 @@ export class QiniuPlaywrightCollector implements QiniuPlaywrightController {
         this.loginState = "idle";
         this.loginMessage = null;
         this.loginError = null;
+      }
+      const cookies = await captureAuthCookies(context, "qiniu.com").catch(() => []);
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "qiniu.com");
       }
       await this.writeMarker(this.lastSyncAt);
       this.touch();

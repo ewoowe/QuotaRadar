@@ -15,6 +15,12 @@ import {
 import type { AntDigitalQuotaFetcher } from "../providers/antdigital/client.js";
 import { normalizeAntDigitalSnapshot } from "../providers/antdigital/normalize.js";
 import { chromiumMemoryArgs, type PlaywrightStatus } from "./playwright-collector.js";
+import {
+  captureAuthCookies,
+  clearPlaywrightCookieJar,
+  restoreAuthCookies,
+  writePlaywrightCookieJar,
+} from "./playwright-cookie-jar.js";
 import type { AntDigitalService } from "./antdigital-service.js";
 
 export type AntDigitalPlaywrightStatus = PlaywrightStatus;
@@ -66,6 +72,7 @@ function isAntDigitalHost(hostname: string): boolean {
 export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightController {
   private readonly profileDir: string;
   private readonly markerPath: string;
+  private readonly cookieJarPath: string;
   private readonly headless: boolean;
   private readonly channel: string;
   private readonly executablePath: string | undefined;
@@ -102,6 +109,10 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
     this.markerPath = path.join(
       path.dirname(options.profileDir),
       "antdigital-playwright-session.json",
+    );
+    this.cookieJarPath = path.join(
+      path.dirname(options.profileDir),
+      "antdigital-playwright-cookies.json",
     );
     this.headless = options.headless;
     this.channel = options.channel;
@@ -296,6 +307,7 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
     }
     await rm(this.profileDir, { recursive: true, force: true }).catch(() => undefined);
     await this.clearMarker();
+    await clearPlaywrightCookieJar(this.cookieJarPath);
     this.antdigitalService.clearSnapshot();
     this.loggedIn = false;
     this.loginState = "idle";
@@ -543,6 +555,7 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
     if (reset) {
       await rm(this.profileDir, { recursive: true, force: true });
       await this.clearMarker();
+      await clearPlaywrightCookieJar(this.cookieJarPath);
       this.loggedIn = false;
       this.lastSyncAt = null;
       this.antdigitalService.clearSnapshot();
@@ -567,6 +580,7 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
         return this.getStatus();
       }
       this.loginContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "antdigital.com");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
 
@@ -705,7 +719,9 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
 
     const context = this.loginContext;
     this.loginContext = null;
+    let cookies: Awaited<ReturnType<typeof captureAuthCookies>> = [];
     if (context) {
+      cookies = await captureAuthCookies(context, "antdigital.com").catch(() => []);
       await Promise.race([context.close().catch(() => undefined), sleep(5_000)]);
     }
 
@@ -719,6 +735,9 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
       this.loginError = null;
       this.screenshot = null;
       this.screenshotVersion = null;
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "antdigital.com");
+      }
       await this.writeMarker(this.lastSyncAt);
       this.touch();
     } catch (error) {
@@ -740,6 +759,7 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
     try {
       context = await this.launchPersistentContext("sync");
       this.syncContext = context;
+      await restoreAuthCookies(context, this.cookieJarPath, "antdigital.com");
       const page = await this.prepareSinglePage(context);
       page.setDefaultTimeout(15_000);
 
@@ -779,6 +799,7 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
           this.loginError = message;
           this.lastSyncAt = null;
           await this.clearMarker();
+          await clearPlaywrightCookieJar(this.cookieJarPath);
         }
         this.lastError = message;
         this.touch();
@@ -796,6 +817,10 @@ export class AntDigitalPlaywrightCollector implements AntDigitalPlaywrightContro
         this.loginState = "idle";
         this.loginMessage = null;
         this.loginError = null;
+      }
+      const cookies = await captureAuthCookies(context, "antdigital.com").catch(() => []);
+      if (cookies.length > 0) {
+        await writePlaywrightCookieJar(this.cookieJarPath, cookies, "antdigital.com");
       }
       await this.writeMarker(this.lastSyncAt);
       this.touch();
