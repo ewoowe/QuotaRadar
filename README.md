@@ -634,6 +634,7 @@ src/
 web/
   index.html / styles.css / theme-init.js / favicon.svg
                                    本地看板骨架、主题预置与布局样式（无需前端构建）
+  icons/                           9 个平台的官方原始图标（官网 favicon / 品牌 logo）
   app.js                          前端入口：装配 9 个平台扩展并启动通用壳
   js/
     core/

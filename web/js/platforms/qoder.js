@@ -17,14 +17,10 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/qoder.svg" alt="" aria-hidden="true" />';
+
 const QODER_USAGE_URL = "https://qoder.com.cn/account/usage";
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2"/><path d="M15.8 15.8 20.5 20.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M8.2 11.2 10.4 13.4 14.2 9.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2" />
-  <path d="M15.8 15.8 20.5 20.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-  <path d="M8.2 11.2 10.4 13.4 14.2 9.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-</svg>`;
 
 function eligiblePacks(snapshot) {
   const rawPacks = Array.isArray(snapshot?.packs) ? snapshot.packs : [];
@@ -133,7 +129,7 @@ function renderQoderCard(snapshot, stale, runtime) {
     ariaLabel: "Qoder CN Credits 用量",
     cardClass: "trae-card qoder-card",
     logoClass: "qoder-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "Qoder CN",
     tagsHtml: `<span class="platform-tag">网页用量</span><span class="platform-tag tag-qoder">${escapeHtml(planName)}</span>`,
     subtitle: "AI 编程平台 · Credits 与资源包",
@@ -175,9 +171,9 @@ export default {
     tabLabel: "Qoder CN",
     tabSubtitle: "Credits · 资源包",
     tabIconClass: "platform-tab-icon--qoder",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "qoder-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "qoder-state-icon",
     cardClass: "trae-card qoder-card",
   },

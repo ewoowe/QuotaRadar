@@ -14,14 +14,10 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/loomy.png" alt="" aria-hidden="true" />';
+
 const LOOMY_USAGE_URL = "https://loomy.xunfei.cn/profile/usage";
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.9"/><path d="M9.2 8.8v6.4h5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.8" cy="6.4" r="1.6" fill="currentColor"/></svg>`;
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.9" />
-  <path d="M9.2 8.8v6.4h5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="17.8" cy="6.4" r="1.6" fill="currentColor" />
-</svg>`;
 
 function formatSignedPercent(value) {
   const number = numberOrNull(value);
@@ -222,7 +218,7 @@ function renderLoomyCard(snapshot, stale) {
     ariaLabel: "Loomy 积分用量",
     cardClass: "trae-card loomy-card",
     logoClass: "loomy-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "Loomy",
     tagsHtml: `<span class="platform-tag">网页用量</span><span class="platform-tag tag-loomy">${escapeHtml(accountLabel)}</span>`,
     subtitle: "讯飞 Loomy · 个人积分与用量",
@@ -261,9 +257,9 @@ export default {
     tabLabel: "Loomy",
     tabSubtitle: "积分 · 用量",
     tabIconClass: "platform-tab-icon--loomy",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "loomy-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "loomy-state-icon",
     cardClass: "trae-card loomy-card",
   },

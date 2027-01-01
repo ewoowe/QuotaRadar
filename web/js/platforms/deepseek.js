@@ -12,6 +12,8 @@ import {
   renderSection,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/deepseek.svg" alt="" aria-hidden="true" />';
+
 const DEEPSEEK_USAGE_URL = "https://platform.deepseek.com/usage";
 const moneyFormatter = new Intl.NumberFormat("zh-CN", {
   minimumFractionDigits: 2,
@@ -36,17 +38,7 @@ function formatMoney(value, currency) {
     : `${currencySymbol(currency)}${moneyFormatter.format(amount)}`;
 }
 
-const LOGO_SVG = `<svg viewBox="0 0 32 32" fill="none">
-  <path d="M5 20.5c3.2-1.2 5.1-4 6.2-7.1 1.4 3.3 3.7 5.6 7.2 6.9 2.8 1 5.5.8 8.6-.4-1.2 4.2-4.6 7.1-9.4 7.6-5.4.6-10.2-1.9-12.6-7Z" fill="currentColor" opacity="0.92"/>
-  <circle cx="21.6" cy="10.8" r="2" fill="currentColor"/>
-  <path d="M9.2 10.4c2.3-.2 4.6.6 6.3 2.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
-</svg>`;
 
-const TAB_ICON = `<svg viewBox="0 0 32 32" fill="none">
-  <path d="M5 20.5c3.2-1.2 5.1-4 6.2-7.1 1.4 3.3 3.7 5.6 7.2 6.9 2.8 1 5.5.8 8.6-.4-1.2 4.2-4.6 7.1-9.4 7.6-5.4.6-10.2-1.9-12.6-7Z" fill="currentColor" opacity="0.92"/>
-  <circle cx="21.6" cy="10.8" r="2" fill="currentColor"/>
-  <path d="M9.2 10.4c2.3-.2 4.6.6 6.3 2.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
-</svg>`;
 
 export default {
   id: "deepseek",
@@ -56,9 +48,9 @@ export default {
     tabLabel: "DeepSeek",
     tabSubtitle: "官方余额 · 充值 · 赠金",
     tabIconClass: "platform-tab-icon--deepseek",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "ds-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "ds-state-icon",
     cardClass: "ds-card",
     gridClass: "ds-metric-grid",
@@ -166,7 +158,7 @@ export default {
       cardClass: "ds-card",
       gridClass: "ds-metric-grid",
       logoClass: "ds-logo",
-      logoHtml: LOGO_SVG,
+      logoHtml: ICON_HTML,
       title: platformName,
       tagsHtml: '<span class="platform-tag tag-ds">官方 API</span>',
       subtitle: `API 账户 · 余额（${primaryCurrency}）`,

@@ -15,6 +15,8 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/ark.svg" alt="" aria-hidden="true" />';
+
 const ARK_USAGE_URL =
   "https://console.volcengine.com/ark/region:cn-beijing/openManagement?LLM=%7B%7D&advancedActiveKey=model";
 const STATE_LABELS = {
@@ -24,12 +26,6 @@ const STATE_LABELS = {
   Enabled: "已开通",
 };
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 19 19.4H5L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.4 14.8 16H9.2L12 9.4Z" fill="currentColor" opacity="0.25"/><circle cx="18.4" cy="6.2" r="1.6" fill="currentColor"/></svg>`;
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <path d="M12 3.2 19 19.4H5L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-  <path d="M12 9.4 14.8 16H9.2L12 9.4Z" fill="currentColor" opacity="0.25" />
-  <circle cx="18.4" cy="6.2" r="1.6" fill="currentColor" />
-</svg>`;
 
 function renderModelRow(model) {
   const stateKey = typeof model.state === "string" ? model.state : "";
@@ -149,7 +145,7 @@ function renderArkCard(snapshot, stale) {
     ariaLabel: "火山方舟模型免费额度与开通状态",
     cardClass: "trae-card ark-card",
     logoClass: "ark-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "火山方舟",
     tagsHtml: `<span class="platform-tag">Ark</span><span class="platform-tag tag-ark">${escapeHtml(accountName)}</span>`,
     subtitle: "模型开通管理 · 免费推理额度与模型状态",
@@ -193,9 +189,9 @@ export default {
     tabLabel: "火山方舟",
     tabSubtitle: "模型开通 · 免费额度",
     tabIconClass: "platform-tab-icon--ark",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "ark-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "ark-state-icon",
     cardClass: "trae-card ark-card",
   },

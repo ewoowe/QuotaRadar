@@ -19,17 +19,9 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
-const WORKBUDDY_LOGO = `<svg viewBox="0 0 32 32" fill="none">
-  <circle cx="16" cy="16" r="11.5" stroke="currentColor" stroke-width="2" opacity="0.45" />
-  <circle cx="16" cy="16" r="6.5" stroke="currentColor" stroke-width="2" opacity="0.75" />
-  <path d="M16 16 24.5 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-  <circle cx="16" cy="16" r="2.4" fill="currentColor" />
-  <circle cx="24.5" cy="7.5" r="2.2" fill="currentColor" />
-</svg>`;
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/workbuddy.svg" alt="" aria-hidden="true" />';
 
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <path d="M13 2.2 5.4 13.1h4.9L9.6 21.8l8.8-11.9h-5.2L13 2.2Z" fill="currentColor" />
-</svg>`;
+
 
 function renderGroupCard(kind, name, group) {
   const total = numberOrNull(group.total);
@@ -182,7 +174,7 @@ function renderWorkBuddyCard(snapshot, stale, runtime) {
   return renderQuotaCardShell({
     id: "workbuddy",
     ariaLabel: "WorkBuddy 额度",
-    logoHtml: WORKBUDDY_LOGO,
+    logoHtml: ICON_HTML,
     title: platformName,
     tagsHtml: accountTag,
     subtitle: "个人账户 · 积分（Credits）",
@@ -215,9 +207,9 @@ export default {
     tabLabel: "WorkBuddy",
     tabSubtitle: "积分 · 批次 · 到期",
     tabIconClass: "platform-tab-icon--workbuddy",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "",
-    logoHtml: WORKBUDDY_LOGO,
+    logoHtml: ICON_HTML,
     stateIconClass: "",
     cardClass: "",
   },

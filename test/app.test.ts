@@ -472,6 +472,22 @@ describe("QuotaRadar HTTP app", () => {
       expect(moduleScript.headers["content-type"]).toContain("text/javascript");
     }
 
+    for (const iconPath of [
+      "/icons/workbuddy.svg",
+      "/icons/deepseek.svg",
+      "/icons/trae.png",
+      "/icons/qoder.svg",
+      "/icons/doubao.png",
+      "/icons/loomy.png",
+      "/icons/antdigital.svg",
+      "/icons/qiniu.svg",
+      "/icons/ark.svg",
+    ]) {
+      const icon = await app.inject({ method: "GET", url: iconPath });
+      expect(icon.statusCode).toBe(200);
+      expect(icon.headers["content-type"]).toMatch(/^image\//);
+    }
+
     const missingModule = await app.inject({
       method: "GET",
       url: "/js/core/missing.js",

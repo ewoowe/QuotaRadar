@@ -48,6 +48,42 @@ const WEB_ASSETS: Readonly<Record<string, WebAsset>> = {
   "/": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", contentType: "text/javascript; charset=utf-8" },
+  "/icons/antdigital.svg": {
+    file: "icons/antdigital.svg",
+    contentType: "image/svg+xml",
+  },
+  "/icons/ark.svg": {
+    file: "icons/ark.svg",
+    contentType: "image/svg+xml",
+  },
+  "/icons/deepseek.svg": {
+    file: "icons/deepseek.svg",
+    contentType: "image/svg+xml",
+  },
+  "/icons/doubao.png": {
+    file: "icons/doubao.png",
+    contentType: "image/png",
+  },
+  "/icons/loomy.png": {
+    file: "icons/loomy.png",
+    contentType: "image/png",
+  },
+  "/icons/qiniu.svg": {
+    file: "icons/qiniu.svg",
+    contentType: "image/svg+xml",
+  },
+  "/icons/qoder.svg": {
+    file: "icons/qoder.svg",
+    contentType: "image/svg+xml",
+  },
+  "/icons/trae.png": {
+    file: "icons/trae.png",
+    contentType: "image/png",
+  },
+  "/icons/workbuddy.svg": {
+    file: "icons/workbuddy.svg",
+    contentType: "image/svg+xml",
+  },
   "/js/core/app-shell.js": {
     file: "js/core/app-shell.js",
     contentType: "text/javascript; charset=utf-8",

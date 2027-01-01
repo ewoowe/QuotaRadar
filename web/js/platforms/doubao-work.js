@@ -17,21 +17,11 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/doubao.png" alt="" aria-hidden="true" />';
+
 const DOUBAO_WORK_QUOTA_URL = "https://www.doubao.com/member/quota-management";
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none">
-  <path d="M12 3.2c4.5 0 8.2 3.4 8.2 7.8 0 4.6-3.6 8-8.2 8-4.6 0-8.2-3.4-8.2-8 0-4.4 3.7-7.8 8.2-7.8Z" fill="currentColor" opacity="0.2"/>
-  <path d="M8 11.2c1.5-2.4 4.4-3.8 7.4-3.4M7.2 15c2 2 5.2 2.6 7.7 1.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-  <circle cx="10" cy="11.5" r="1.2" fill="currentColor"/>
-  <circle cx="14.4" cy="11.1" r="1.2" fill="currentColor"/>
-</svg>`;
 
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <path d="M12 3.2c4.5 0 8.2 3.4 8.2 7.8 0 4.6-3.6 8-8.2 8-4.6 0-8.2-3.4-8.2-8 0-4.4 3.7-7.8 8.2-7.8Z" fill="currentColor" opacity="0.2" />
-  <path d="M8 11.2c1.5-2.4 4.4-3.8 7.4-3.4M7.2 15c2 2 5.2 2.6 7.7 1.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-  <circle cx="10" cy="11.5" r="1.2" fill="currentColor" />
-  <circle cx="14.4" cy="11.1" r="1.2" fill="currentColor" />
-</svg>`;
 
 function eligiblePacks(snapshot) {
   const rawPacks = Array.isArray(snapshot?.packs) ? snapshot.packs : [];
@@ -134,7 +124,7 @@ function renderDoubaoCard(snapshot, stale, runtime) {
     ariaLabel: "豆包工作点数与额度",
     cardClass: "doubao-card",
     logoClass: "doubao-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "豆包工作",
     tagsHtml: `<span class="platform-tag">网页额度</span><span class="platform-tag tag-doubao">${escapeHtml(planName)}</span>`,
     subtitle: `AI 办公 Agent · 点数与套餐额度${planProductName ? ` · ${planProductName}` : ""}`,
@@ -177,9 +167,9 @@ export default {
     tabLabel: "豆包工作",
     tabSubtitle: "点数 · 套餐 · 赠送",
     tabIconClass: "platform-tab-icon--doubao-work",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "doubao-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "doubao-state-icon",
     cardClass: "doubao-card",
   },

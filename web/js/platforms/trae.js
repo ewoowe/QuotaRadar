@@ -17,10 +17,10 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/trae.png" alt="" aria-hidden="true" />';
+
 const TRAE_USAGE_URL = "https://www.trae.cn/dashboard#usage";
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none"><path d="M5 5.5h14v3.6h-5.1v9.4h-3.8V9.1H5V5.5Z" fill="currentColor"/></svg>`;
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none"><path d="M5 5.5h14v3.6h-5.1v9.4h-3.8V9.1H5V5.5Z" fill="currentColor" /></svg>`;
 
 function eligiblePacks(snapshot) {
   const rawPacks = Array.isArray(snapshot?.packs) ? snapshot.packs : [];
@@ -127,7 +127,7 @@ function renderTraeCard(snapshot, stale, runtime) {
     ariaLabel: "Trae 积分与用量",
     cardClass: "trae-card",
     logoClass: "trae-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "Trae CN",
     tagsHtml: `<span class="platform-tag">网页用量</span><span class="platform-tag tag-trae">${escapeHtml(planName)}</span>`,
     subtitle: "AI IDE · 积分与周期消耗",
@@ -170,9 +170,9 @@ export default {
     tabLabel: "Trae",
     tabSubtitle: "积分 · 周期消耗",
     tabIconClass: "platform-tab-icon--trae",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "trae-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "trae-state-icon",
     cardClass: "trae-card",
   },

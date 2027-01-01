@@ -16,6 +16,8 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/qiniu.svg" alt="" aria-hidden="true" />';
+
 const QINIU_RESPACK_URL = "https://portal.qiniu.com/financial/orders/respack-mgr/all";
 const STATUS_LABELS = {
   UNUSED: "未开始",
@@ -29,11 +31,6 @@ const POLICY_LABELS = {
   CARRY_OVER_POLICY_NO_CARRY_OVER_TO_BIND_END: "一次性分配",
 };
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none"><path d="M6.4 17.8h10.9a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.15 9.2a4.35 4.35 0 0 0 .25 8.6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.2 14.4h5.6M12 11.6v5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`;
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <path d="M6.4 17.8h10.9a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.15 9.2a4.35 4.35 0 0 0 .25 8.6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-  <path d="M9.2 14.4h5.6M12 11.6v5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-</svg>`;
 
 function policyLabel(policy) {
   if (typeof policy !== "string" || policy.trim() === "") {
@@ -192,7 +189,7 @@ function renderQiniuCard(snapshot, stale) {
     ariaLabel: "七牛云资源包余量与当月用量",
     cardClass: "trae-card qiniu-card",
     logoClass: "qiniu-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "七牛云",
     tagsHtml: '<span class="platform-tag">财务中心</span><span class="platform-tag tag-qiniu">资源包</span>',
     subtitle: "财务中心 · 资源包余量与当月用量",
@@ -245,9 +242,9 @@ export default {
     tabLabel: "七牛云",
     tabSubtitle: "资源包 · 余量",
     tabIconClass: "platform-tab-icon--qiniu",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "qiniu-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "qiniu-state-icon",
     cardClass: "trae-card qiniu-card",
   },

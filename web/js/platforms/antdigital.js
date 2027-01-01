@@ -16,6 +16,8 @@ import {
   renderFootnote,
 } from "../core/ui.js";
 
+const ICON_HTML = '<img class="platform-icon-img" src="/icons/antdigital.svg" alt="" aria-hidden="true" />';
+
 const ANTDIGITAL_USAGE_URL = "https://maas.antdigital.com/console/token-plan-agent";
 const STATUS_LABELS = {
   ACTIVE: "生效中",
@@ -30,12 +32,6 @@ const SOURCE_LABELS = {
   GIFT: "赠送",
 };
 
-const LOGO_SVG = `<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 4.6 19.4h3.7l1.5-3.5h4.4l1.5 3.5h3.7L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.8 12.6h2.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="19.2" cy="5.2" r="1.7" fill="currentColor"/></svg>`;
-const TAB_ICON = `<svg viewBox="0 0 24 24" fill="none">
-  <path d="M12 3.2 4.6 19.4h3.7l1.5-3.5h4.4l1.5 3.5h3.7L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-  <path d="M10.8 12.6h2.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-  <circle cx="19.2" cy="5.2" r="1.7" fill="currentColor" />
-</svg>`;
 
 function formatAntDigitalDate(value) {
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
@@ -176,7 +172,7 @@ function renderAntDigitalCard(snapshot, stale) {
     ariaLabel: "蚂蚁数科 MaaS Credits 用量",
     cardClass: "trae-card antdigital-card",
     logoClass: "antdigital-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     title: "蚂蚁数科 MaaS",
     tagsHtml: `<span class="platform-tag">Token Plan</span><span class="platform-tag tag-antdigital">${escapeHtml(accountName)}</span>`,
     subtitle: "Token Plan for Agent · Credits 与套餐包",
@@ -220,9 +216,9 @@ export default {
     tabLabel: "蚂蚁数科",
     tabSubtitle: "Token Plan · Credits",
     tabIconClass: "platform-tab-icon--antdigital",
-    tabIconSvg: TAB_ICON,
+    tabIconSvg: ICON_HTML,
     logoClass: "antdigital-logo",
-    logoHtml: LOGO_SVG,
+    logoHtml: ICON_HTML,
     stateIconClass: "antdigital-state-icon",
     cardClass: "trae-card antdigital-card",
   },
