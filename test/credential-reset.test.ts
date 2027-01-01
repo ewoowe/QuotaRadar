@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeepSeekApiKeySource } from "../src/providers/deepseek/api-key.js";
 import { QoderCookieSource } from "../src/providers/qoder/cookie.js";
 import { LoomyCookieSource } from "../src/providers/loomy/cookie.js";
+import { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
 import { DoubaoWorkCookieSource } from "../src/providers/doubao-work/cookie.js";
 import { WorkBuddyCookieSource } from "../src/providers/workbuddy/cookie.js";
 import type { QoderDirectClient } from "../src/providers/qoder/client.js";
@@ -146,6 +147,18 @@ describe("credential sources runtime overrides", () => {
     expect(await loomySource.getCookie()).toBe("loomy_web_session=new");
     loomySource.setCredential(null);
     expect(await loomySource.getCookie()).toBeNull();
+
+    const antdigitalFile = path.join(TEMP_ROOT, "antdigital.cookie");
+    const antdigitalSource = new AntDigitalCookieSource({
+      cookie: "session=env; alid=1",
+      file: antdigitalFile,
+    });
+    expect(await antdigitalSource.getCookie()).toBe("session=env; alid=1");
+    antdigitalSource.setCredential("Cookie: session=new; alid=2");
+    expect(await antdigitalSource.getCookie()).toBe("session=new; alid=2");
+    antdigitalSource.setCredential(null);
+    expect(await antdigitalSource.getCookie()).toBeNull();
+    expect(antdigitalSource.describe()).toBe("cleared");
 
     const doubaoFile = path.join(TEMP_ROOT, "doubao.cookie");
     const doubaoSource = new DoubaoWorkCookieSource({

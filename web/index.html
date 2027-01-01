@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#f4f6fb" />
     <meta
       name="description"
-      content="QuotaRadar 额度雷达：在一个页面查看 WorkBuddy 积分、DeepSeek 余额、Trae、豆包工作点数与 Qoder CN Credits。"
+      content="QuotaRadar 额度雷达：在一个页面查看 WorkBuddy 积分、DeepSeek 余额、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分与蚂蚁数科 MaaS Credits。"
     />
     <title>额度雷达 · QuotaRadar</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -259,6 +259,29 @@
             </span>
             <span class="platform-tab-status" id="platform-status-loomy" aria-hidden="true"></span>
           </button>
+          <button
+            class="platform-tab"
+            type="button"
+            role="tab"
+            id="tab-antdigital"
+            aria-selected="false"
+            aria-controls="platform-panel-antdigital"
+            data-platform-tab="antdigital"
+            tabindex="-1"
+          >
+            <span class="platform-tab-icon platform-tab-icon--antdigital" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M12 3.2 4.6 19.4h3.7l1.5-3.5h4.4l1.5 3.5h3.7L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                <path d="M10.8 12.6h2.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+                <circle cx="19.2" cy="5.2" r="1.7" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="platform-tab-copy">
+              <strong>蚂蚁数科</strong>
+              <span>Token Plan · Credits</span>
+            </span>
+            <span class="platform-tab-status" id="platform-status-antdigital" aria-hidden="true"></span>
+          </button>
         </nav>
         <div class="sidebar-tip">
           <span class="sidebar-tip-title">持续同步</span>
@@ -272,7 +295,7 @@
             <p class="eyebrow">MULTI-PLATFORM QUOTA RADAR</p>
             <h1>让每一分额度，<br /><span class="grad">都清清楚楚。</span></h1>
           <p class="hero-copy">
-            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits 与 Loomy 积分，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
+            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分与蚂蚁数科 MaaS Credits，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
           </p>
           </div>
           <div class="hero-actions">
@@ -371,9 +394,20 @@
           <div id="loomy-panel" class="loomy-root" aria-live="polite"></div>
         </section>
 
+        <section
+          class="platform-panel"
+          id="platform-panel-antdigital"
+          data-platform-panel="antdigital"
+          role="tabpanel"
+          aria-labelledby="tab-antdigital"
+          hidden
+        >
+          <div id="antdigital-panel" class="antdigital-root" aria-live="polite"></div>
+        </section>
+
         <footer class="footer">
           <p>
-            QuotaRadar 是本地额度聚合工具，与腾讯 WorkBuddy、DeepSeek、Trae、豆包、Qoder 与讯飞 Loomy 官方无关。WorkBuddy、Trae、豆包工作、Qoder CN 与 Loomy 数据来自你本人已登录的网页会话，
+            QuotaRadar 是本地额度聚合工具，与腾讯 WorkBuddy、DeepSeek、Trae、豆包、Qoder、讯飞 Loomy 与蚂蚁数科官方无关。WorkBuddy、Trae、豆包工作、Qoder CN、Loomy 与蚂蚁数科 MaaS 数据来自你本人已登录的网页会话，
             DeepSeek 数据来自官方余额 API，仅供个人参考，实际额度与余额以官方页面为准。
           </p>
         </footer>

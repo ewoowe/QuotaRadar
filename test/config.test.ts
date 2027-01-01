@@ -21,6 +21,10 @@ describe("parseConfig", () => {
     expect(config.loomyProfileDir).toBe("/workspace/app/.secrets/loomy-profile");
     expect(config.loomyCookieFile).toBe("/workspace/app/.secrets/loomy.cookie");
     expect(config.loomyCookieEnv).toBeUndefined();
+    expect(config.antdigitalCookieFile).toBe(
+      "/workspace/app/.secrets/antdigital.cookie",
+    );
+    expect(config.antdigitalCookieEnv).toBeUndefined();
     expect(config.deepseekApiKeyFile).toBe("/workspace/app/.secrets/deepseek.api_key");
     expect(config.deepseekApiKeyEnv).toBeUndefined();
     expect(config.playwrightHeadless).toBe(true);
@@ -48,6 +52,8 @@ describe("parseConfig", () => {
         LOOMY_PROFILE_DIR: "profiles/loomy",
         LOOMY_COOKIE_FILE: "secrets/loomy.cookie",
         LOOMY_COOKIE: "loomy_web_session=env-test",
+        ANTDIGITAL_COOKIE_FILE: "secrets/antdigital.cookie",
+        ANTDIGITAL_COOKIE: "session=env-test; alid=1",
         DEEPSEEK_API_KEY: "sk-env-test",
         DEEPSEEK_API_KEY_FILE: "secrets/ds.key",
       },
@@ -66,6 +72,8 @@ describe("parseConfig", () => {
     expect(config.loomyProfileDir).toBe("/workspace/app/profiles/loomy");
     expect(config.loomyCookieFile).toBe("/workspace/app/secrets/loomy.cookie");
     expect(config.loomyCookieEnv).toBe("loomy_web_session=env-test");
+    expect(config.antdigitalCookieFile).toBe("/workspace/app/secrets/antdigital.cookie");
+    expect(config.antdigitalCookieEnv).toBe("session=env-test; alid=1");
     expect(config.playwrightHeadless).toBe(false);
     expect(config.playwrightChannel).toBe("msedge");
     expect(config.playwrightPollMs).toBe(0);

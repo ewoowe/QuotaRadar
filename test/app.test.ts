@@ -11,6 +11,7 @@ import type {
   PlaywrightStatus,
 } from "../src/services/playwright-collector.js";
 import { DeepSeekService } from "../src/services/deepseek-service.js";
+import { AntDigitalService } from "../src/services/antdigital-service.js";
 import type { DoubaoWorkPlaywrightController } from "../src/services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "../src/services/doubao-work-service.js";
 import { TraeService } from "../src/services/trae-service.js";
@@ -21,11 +22,13 @@ import { normalizeQoderSnapshot } from "../src/providers/qoder/normalize.js";
 import type { LoomyPlaywrightController } from "../src/services/loomy-playwright-collector.js";
 import { LoomyService } from "../src/services/loomy-service.js";
 import { normalizeLoomySnapshot } from "../src/providers/loomy/normalize.js";
+import { normalizeAntDigitalSnapshot } from "../src/providers/antdigital/normalize.js";
 import { normalizeDoubaoWorkSnapshot } from "../src/providers/doubao-work/normalize.js";
 import { normalizeTraeSnapshot } from "../src/providers/trae/normalize.js";
 import { QuotaService } from "../src/services/quota-service.js";
 import type { CookieSource } from "../src/providers/workbuddy/cookie.js";
 import type { DeepSeekApiKeySource } from "../src/providers/deepseek/api-key.js";
+import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
 import type { QoderCookieSource } from "../src/providers/qoder/cookie.js";
 import type { DoubaoWorkCookieSource } from "../src/providers/doubao-work/cookie.js";
 import type { LoomyCookieSource } from "../src/providers/loomy/cookie.js";
@@ -59,6 +62,10 @@ function createTestApp(
     playwright?: PlaywrightController;
     deepseek?: DeepSeekService;
     deepseekKeySource?: DeepSeekApiKeySource & { setApiKey?(value: string | null): void };
+    antdigitalService?: AntDigitalService;
+    antdigitalCookieSource?: AntDigitalCookieSource & {
+      setCredential?(value: string | null): void;
+    };
     workbuddyCookieSource?: CookieSource;
     qoderCookieSource?: QoderCookieSource & { setCredential?(value: string | null): void };
     doubaoWorkCookieSource?: DoubaoWorkCookieSource & {
@@ -96,6 +103,8 @@ function createTestApp(
     loomyProfileDir: "/tmp/quota-radar-test-loomy-profile",
     loomyCookieFile: "/tmp/quota-radar-test-loomy.cookie",
     loomyCookieEnv: undefined,
+    antdigitalCookieFile: "/tmp/quota-radar-test-antdigital.cookie",
+    antdigitalCookieEnv: undefined,
     playwrightHeadless: true,
     playwrightChannel: "chrome",
     playwrightExecutablePath: undefined,
@@ -125,6 +134,12 @@ function createTestApp(
     workbuddyCookieSource,
     ...(options.deepseek ? { deepseek: options.deepseek } : {}),
     ...(options.deepseekKeySource ? { deepseekKeySource: options.deepseekKeySource } : {}),
+    ...(options.antdigitalService
+      ? { antdigitalService: options.antdigitalService }
+      : {}),
+    ...(options.antdigitalCookieSource
+      ? { antdigitalCookieSource: options.antdigitalCookieSource }
+      : {}),
     ...(options.qoderCookieSource ? { qoderCookieSource: options.qoderCookieSource } : {}),
     ...(options.doubaoWorkCookieSource
       ? { doubaoWorkCookieSource: options.doubaoWorkCookieSource }
@@ -164,6 +179,61 @@ function createTestDeepSeek() {
         ],
       }),
     },
+    cacheTtlMs: 60_000,
+  });
+}
+
+function createAntDigitalRaw() {
+  return {
+    userInfo: { userId: "u-ant", tenantId: "t-ant", name: "测试用户" },
+    overview: {
+      totalCredit: 328750,
+      totalRemainingCredit: 73200,
+      totalConsumedCredit: 243150,
+      monthlyConsumedCredit: 61420,
+      activePackages: [
+        {
+          packageCode: "coding_plan_free_20",
+          packageDisplayName: "免费体验套餐",
+          remainingCredit: 33200,
+          totalCredit: 78125,
+          expireDays: 42,
+        },
+      ],
+      nearestExpireDays: 14,
+      nearestExpirePackageName: "入门套餐",
+    },
+    packages: {
+      packages: [
+        {
+          instanceUniqueId: "d5d0ae1d-11c9-41b0-b76e-d77641be7a4e",
+          packageCode: "coding_plan_free_20",
+          packageName: "token_plan_agent_free_20",
+          packageDisplayName: "免费体验套餐",
+          status: "ACTIVE",
+          sourceType: "FREE_TRIAL",
+          totalCredit: 328750,
+          remainingCredit: 73200,
+          usedCredit: 65550,
+          effectiveTime: "2027-01-01 10:00:00",
+          expireTime: "2027-02-15 10:00:00",
+          expireDays: 42,
+          isCurrentDeducting: true,
+        },
+      ],
+    },
+    packagesError: null,
+  };
+}
+
+function createTestAntDigital() {
+  const cookieSource = {
+    getCookie: vi.fn(async () => "session=ok"),
+    describe: () => "test-antdigital-cookie",
+  };
+  return new AntDigitalService({
+    cookieSource,
+    fetcher: { fetchQuota: vi.fn(async () => createAntDigitalRaw()) },
     cacheTtlMs: 60_000,
   });
 }
@@ -553,6 +623,177 @@ describe("QuotaRadar HTTP app", () => {
     const { app } = createTestApp();
     const response = await app.inject({ method: "GET", url: "/api/deepseek/quota" });
     expect(response.statusCode).toBe(404);
+  });
+
+
+  it("serves Ant Digital MaaS quota envelopes and force-refreshes on POST", async () => {
+    const antdigitalService = createTestAntDigital();
+    const { app } = createTestApp({ antdigitalService });
+
+    const first = await app.inject({ method: "GET", url: "/api/antdigital/quota" });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(first.body)).toMatchObject({
+      status: "ok",
+      cached: false,
+      stale: false,
+      snapshot: {
+        provider: "antdigital",
+        providerLabel: "蚂蚁数科 MaaS",
+        account: { userId: "u-ant", tenantId: "t-ant", displayName: "测试用户" },
+        bucket: {
+          key: "antdigital:credits",
+          category: "included_allowance",
+          unit: "Credits",
+          limit: 328750,
+          used: 243150,
+          remaining: 73200,
+          source: "web_session",
+          confidence: "exact",
+        },
+        totalCredit: 328750,
+        totalRemainingCredit: 73200,
+        totalConsumedCredit: 243150,
+        monthlyConsumedCredit: 61420,
+        activePackageCount: 1,
+        nearestExpireDays: 14,
+        nearestExpirePackageName: "入门套餐",
+        packages: [
+          {
+            id: "d5d0ae1d-11c9-41b0-b76e-d77641be7a4e",
+            label: "免费体验套餐",
+            status: "ACTIVE",
+            sourceType: "FREE_TRIAL",
+            total: 328750,
+            used: 65550,
+            remaining: 73200,
+            isCurrentDeducting: true,
+          },
+        ],
+      },
+    });
+
+    const second = await app.inject({ method: "GET", url: "/api/antdigital/quota" });
+    expect(JSON.parse(second.body)).toMatchObject({ status: "ok", cached: true });
+
+    const refresh = await app.inject({ method: "POST", url: "/api/antdigital/refresh" });
+    expect(refresh.statusCode).toBe(200);
+    expect(JSON.parse(refresh.body)).toMatchObject({ status: "ok", cached: false });
+  });
+
+  it("does not register Ant Digital MaaS routes when no service is provided", async () => {
+    const { app } = createTestApp();
+    const quota = await app.inject({ method: "GET", url: "/api/antdigital/quota" });
+    const cookie = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: { cookie: "session=ok" },
+    });
+    expect(quota.statusCode).toBe(404);
+    expect(cookie.statusCode).toBe(404);
+  });
+
+  it("saves, validates, rejects and clears Ant Digital MaaS cookies through the dashboard routes", async () => {
+    const { rm, readFile } = await import("node:fs/promises");
+    const cookieFile = "/tmp/quota-radar-test-antdigital.cookie";
+    await rm(cookieFile, { force: true });
+    let currentCookie: string | null = "session=old";
+    const cookieSource = {
+      getCookie: vi.fn(async () => currentCookie),
+      describe: () => "test-antdigital-cookie",
+      setCredential: vi.fn((value: string | null) => {
+        currentCookie = value;
+      }),
+    };
+    const fetchQuota = vi.fn(async (cookie: string) => {
+      if (cookie.includes("session=bad")) {
+        throw new ProviderError("AUTH_REQUIRED", "蚂蚁数科 MaaS 登录态已失效或 Cookie 无效。", {
+          httpStatus: 403,
+          retryable: false,
+        });
+      }
+      return createAntDigitalRaw();
+    });
+    const antdigitalService = new AntDigitalService({
+      cookieSource,
+      fetcher: { fetchQuota },
+      cacheTtlMs: 60_000,
+    });
+    const { app } = createTestApp({ antdigitalService, antdigitalCookieSource: cookieSource });
+
+    const initial = await app.inject({ method: "GET", url: "/api/antdigital/quota" });
+    expect(JSON.parse(initial.body).status).toBe("ok");
+
+    const empty = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: { cookie: "   " },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(JSON.parse(empty.body).error.code).toBe("ANTDIGITAL_COOKIE_EMPTY");
+
+    const setCookie = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: {
+        cookie: "session=abc; expires=Wed, 07 Jan 2027 19:09:35 GMT; domain=.antdigital.com; path=/; secure",
+      },
+    });
+    expect(setCookie.statusCode).toBe(400);
+    expect(JSON.parse(setCookie.body).error.code).toBe("ANTDIGITAL_COOKIE_INVALID");
+
+    const invalidShape = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: { cookie: "not-a-cookie-header" },
+    });
+    expect(invalidShape.statusCode).toBe(400);
+    expect(JSON.parse(invalidShape.body).error.code).toBe("ANTDIGITAL_COOKIE_INVALID");
+
+    const saved = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: { cookie: "Cookie: session=new; alid=1" },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(JSON.parse(saved.body)).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "ok", snapshot: { provider: "antdigital" } },
+    });
+    expect(fetchQuota).toHaveBeenLastCalledWith("session=new; alid=1");
+    expect(cookieSource.setCredential).toHaveBeenCalledWith("session=new; alid=1");
+    expect(await readFile(cookieFile, "utf8")).toContain("session=new; alid=1");
+
+    const expired = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: { cookie: "session=bad" },
+    });
+    expect(expired.statusCode).toBe(200);
+    expect(JSON.parse(expired.body)).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "auth_required", snapshot: null },
+    });
+    const afterExpired = await app.inject({ method: "GET", url: "/api/antdigital/quota" });
+    expect(JSON.parse(afterExpired.body)).toMatchObject({
+      status: "auth_required",
+      snapshot: null,
+    });
+
+    const cleared = await app.inject({ method: "DELETE", url: "/api/antdigital/cookie" });
+    expect(cleared.statusCode).toBe(200);
+    expect(JSON.parse(cleared.body)).toEqual({ ok: true, cleared: true });
+    expect(cookieSource.setCredential).toHaveBeenCalledWith(null);
+    await expect(readFile(cookieFile, "utf8")).rejects.toThrow();
+    const after = await app.inject({ method: "GET", url: "/api/antdigital/quota" });
+    expect(JSON.parse(after.body)).toMatchObject({
+      status: "not_configured",
+      snapshot: null,
+      error: { code: "ANTDIGITAL_NOT_CONFIGURED" },
+    });
+    await rm(cookieFile, { force: true });
   });
 
   it("serves Trae quota envelopes from ingested snapshots", async () => {

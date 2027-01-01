@@ -22,6 +22,8 @@ export interface AppConfig {
   loomyProfileDir: string;
   loomyCookieFile: string;
   loomyCookieEnv: string | undefined;
+  antdigitalCookieFile: string;
+  antdigitalCookieEnv: string | undefined;
   playwrightHeadless: boolean;
   playwrightChannel: string;
   playwrightExecutablePath: string | undefined;
@@ -99,6 +101,9 @@ export function parseConfig(
   const loomyProfileDir = env.LOOMY_PROFILE_DIR?.trim() || ".secrets/loomy-profile";
   const loomyCookieFile = env.LOOMY_COOKIE_FILE?.trim() || ".secrets/loomy.cookie";
   const loomyCookieEnv = env.LOOMY_COOKIE?.trim();
+  const antdigitalCookieFile =
+    env.ANTDIGITAL_COOKIE_FILE?.trim() || ".secrets/antdigital.cookie";
+  const antdigitalCookieEnv = env.ANTDIGITAL_COOKIE?.trim();
   const executablePath = env.PLAYWRIGHT_EXECUTABLE_PATH?.trim();
 
   return {
@@ -130,6 +135,11 @@ export function parseConfig(
     loomyCookieFile: path.resolve(cwd, loomyCookieFile),
     loomyCookieEnv:
       loomyCookieEnv && loomyCookieEnv.length > 0 ? loomyCookieEnv : undefined,
+    antdigitalCookieFile: path.resolve(cwd, antdigitalCookieFile),
+    antdigitalCookieEnv:
+      antdigitalCookieEnv && antdigitalCookieEnv.length > 0
+        ? antdigitalCookieEnv
+        : undefined,
     playwrightHeadless: parseBoolean(env.PLAYWRIGHT_HEADLESS, true, "PLAYWRIGHT_HEADLESS"),
     playwrightChannel: env.PLAYWRIGHT_CHANNEL?.trim() || "chrome",
     playwrightExecutablePath:

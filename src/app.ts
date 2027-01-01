@@ -37,6 +37,11 @@ import {
   type LoomyCookieSource,
 } from "./providers/loomy/cookie.js";
 import {
+  looksLikeSetCookieHeader as looksLikeAntDigitalSetCookieHeader,
+  normalizeAntDigitalCookie,
+  type AntDigitalCookieSource,
+} from "./providers/antdigital/cookie.js";
+import {
   CookieFileError,
   clearCookieFile,
   saveCookieToFile,
@@ -44,6 +49,7 @@ import {
 } from "./services/cookie-file.js";
 import type { PlaywrightController } from "./services/playwright-collector.js";
 import type { DeepSeekService } from "./services/deepseek-service.js";
+import type { AntDigitalService } from "./services/antdigital-service.js";
 import type { QoderPlaywrightController } from "./services/qoder-playwright-collector.js";
 import type { QoderService } from "./services/qoder-service.js";
 import type { DoubaoWorkPlaywrightController } from "./services/doubao-work-playwright-collector.js";
@@ -58,6 +64,7 @@ export interface BuildAppOptions {
   config: AppConfig;
   quotaService: QuotaService;
   deepseek?: DeepSeekService;
+  antdigitalService?: AntDigitalService;
   traeService?: TraeService;
   traePlaywright?: TraePlaywrightController;
   qoderService?: QoderService;
@@ -69,6 +76,9 @@ export interface BuildAppOptions {
   playwright?: PlaywrightController;
   workbuddyCookieSource?: CookieSource;
   deepseekKeySource?: DeepSeekApiKeySource & { setApiKey?(value: string | null): void };
+  antdigitalCookieSource?: AntDigitalCookieSource & {
+    setCredential?(value: string | null): void;
+  };
   qoderCookieSource?: QoderCookieSource & { setCredential?(value: string | null): void };
   doubaoWorkCookieSource?: DoubaoWorkCookieSource & {
     setCredential?(value: string | null): void;
@@ -304,6 +314,71 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       options.deepseekKeySource?.setApiKey?.(null);
       await clearCookieFile(options.config.deepseekApiKeyFile);
       deepseek.clearSnapshot();
+      return reply.send({ ok: true, cleared: true });
+    });
+  }
+
+
+  const antdigital = options.antdigitalService;
+  if (antdigital) {
+    app.get("/api/antdigital/quota", async (_request, reply) =>
+      sendEnvelope(reply, await antdigital.getQuota()),
+    );
+
+    app.post("/api/antdigital/refresh", async (_request, reply) =>
+      sendEnvelope(reply, await antdigital.getQuota({ force: true })),
+    );
+
+    app.post("/api/antdigital/cookie", { bodyLimit: 1_000_000 }, async (request, reply) => {
+      const raw = readCookieFromBody(request.body);
+      if (!raw) {
+        return cookieErrorReply(
+          reply,
+          "ANTDIGITAL_COOKIE_EMPTY",
+          "请在输入框粘贴蚂蚁数科 MaaS 的完整 Cookie 请求头。",
+        );
+      }
+      if (looksLikeAntDigitalSetCookieHeader(raw)) {
+        return cookieErrorReply(
+          reply,
+          "ANTDIGITAL_COOKIE_INVALID",
+          "复制的是 Set-Cookie 响应头（含 expires / domain / path 等属性），不是 Request Headers 里的完整 Cookie，请重新复制。",
+        );
+      }
+      const header = normalizeAntDigitalCookie(raw);
+      if (!header) {
+        return cookieErrorReply(
+          reply,
+          "ANTDIGITAL_COOKIE_INVALID",
+          "Cookie 中没有有效的 key=value 登录态，请从 maas.antdigital.com 的接口请求头复制完整 Cookie。",
+        );
+      }
+      try {
+        const saved = await saveCookieToFile(
+          options.config.antdigitalCookieFile,
+          header,
+          normalizeAntDigitalCookie,
+        );
+        options.antdigitalCookieSource?.setCredential?.(header);
+        antdigital.clearSnapshot();
+        const quota = await antdigital.getQuota({ force: true });
+        return reply.send({ ok: true, saved: true, pairs: saved.pairs, quota });
+      } catch (error) {
+        if (error instanceof CookieFileError) {
+          return cookieErrorReply(reply, `ANTDIGITAL_${error.code}`, error.message);
+        }
+        return cookieErrorReply(
+          reply,
+          "ANTDIGITAL_COOKIE_WRITE_FAILED",
+          error instanceof Error ? error.message : "写入蚂蚁数科 MaaS Cookie 文件失败。",
+        );
+      }
+    });
+
+    app.delete("/api/antdigital/cookie", async (_request, reply) => {
+      options.antdigitalCookieSource?.setCredential?.(null);
+      await clearCookieFile(options.config.antdigitalCookieFile);
+      antdigital.clearSnapshot();
       return reply.send({ ok: true, cleared: true });
     });
   }

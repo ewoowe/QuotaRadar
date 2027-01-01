@@ -4,9 +4,12 @@ import { DeepSeekApiKeySource } from "./providers/deepseek/api-key.js";
 import { DoubaoWorkDirectClient } from "./providers/doubao-work/client.js";
 import { DoubaoWorkCookieSource } from "./providers/doubao-work/cookie.js";
 import { DeepSeekClient } from "./providers/deepseek/client.js";
+import { AntDigitalClient } from "./providers/antdigital/client.js";
+import { AntDigitalCookieSource } from "./providers/antdigital/cookie.js";
 import { WorkBuddyClient } from "./providers/workbuddy/client.js";
 import { WorkBuddyCookieSource } from "./providers/workbuddy/cookie.js";
 import { DeepSeekService } from "./services/deepseek-service.js";
+import { AntDigitalService } from "./services/antdigital-service.js";
 import { DoubaoWorkPlaywrightCollector } from "./services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "./services/doubao-work-service.js";
 import { LoomyDirectClient } from "./providers/loomy/client.js";
@@ -59,6 +62,16 @@ async function main(): Promise<void> {
   const deepseek = new DeepSeekService({
     apiKeySource: deepseekKeySource,
     fetcher: new DeepSeekClient(),
+    cacheTtlMs: config.cacheTtlMs,
+  });
+
+  const antdigitalCookieSource = new AntDigitalCookieSource({
+    file: config.antdigitalCookieFile,
+    cookie: config.antdigitalCookieEnv,
+  });
+  const antdigital = new AntDigitalService({
+    cookieSource: antdigitalCookieSource,
+    fetcher: new AntDigitalClient(),
     cacheTtlMs: config.cacheTtlMs,
   });
 
@@ -136,6 +149,7 @@ async function main(): Promise<void> {
     config,
     quotaService,
     deepseek,
+    antdigitalService: antdigital,
     traeService,
     traePlaywright,
     qoderService,
@@ -147,6 +161,7 @@ async function main(): Promise<void> {
     playwright,
     workbuddyCookieSource: cookieSource,
     deepseekKeySource,
+    antdigitalCookieSource,
     qoderCookieSource,
     doubaoWorkCookieSource,
     loomyCookieSource,
@@ -181,6 +196,7 @@ async function main(): Promise<void> {
       url: `http://${config.host}:${config.port}`,
       workbuddyAuthSource: cookieSource.describe(),
       deepseekAuthSource: deepseekKeySource.describe(),
+      antdigitalCookieSource: antdigitalCookieSource.describe(),
       cacheTtlSeconds: config.cacheTtlMs / 1000,
       playwrightProfileDir: config.workbuddyProfileDir,
       traeProfileDir: config.traeProfileDir,
