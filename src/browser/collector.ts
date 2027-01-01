@@ -108,6 +108,8 @@ export class ProviderPlaywrightCollector<
   private startInFlight: Promise<PlaywrightStatus> | null = null;
   private syncInFlight: Promise<QuotaEnvelope<TSnapshot>> | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private autoSyncEnabled = false;
+  private autoSyncGeneration = 0;
   private credentialEpoch = 0;
   private attachment: unknown = undefined;
 
@@ -254,8 +256,13 @@ export class ProviderPlaywrightCollector<
     if (this.pollIntervalMs <= 0 || this.timer) {
       return;
     }
+    this.autoSyncEnabled = true;
+    const generation = ++this.autoSyncGeneration;
     void (async () => {
       const hasDirect = await this.hasDirectCredential();
+      if (!this.autoSyncEnabled || generation !== this.autoSyncGeneration) {
+        return;
+      }
       if (
         hasDirect ||
         (this.loggedIn && this.hasUsableBrowserProfile())
@@ -265,6 +272,7 @@ export class ProviderPlaywrightCollector<
     })();
     this.timer = setInterval(() => {
       if (
+        this.autoSyncEnabled &&
         this.loggedIn &&
         !this.syncing &&
         !this.startInFlight &&
@@ -277,11 +285,18 @@ export class ProviderPlaywrightCollector<
     this.timer.unref?.();
   }
 
-  async close(): Promise<void> {
+  /** Pauses scheduled collection without touching credentials or login state. */
+  stopAutoSync(): void {
+    this.autoSyncEnabled = false;
+    this.autoSyncGeneration += 1;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  async close(): Promise<void> {
+    this.stopAutoSync();
     this.loginRunId += 1;
     const contexts = [this.loginContext, this.syncContext].filter(
       (context): context is BrowserContext => context !== null,

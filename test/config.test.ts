@@ -59,6 +59,9 @@ describe("parseConfig", () => {
     expect(config.playwrightExecutablePath).toBeUndefined();
     expect(config.playwrightPollMs).toBe(300_000);
     expect(config.playwrightLoginTimeoutMs).toBe(480_000);
+    expect(config.platformSettingsFile).toBe(
+      "/workspace/app/data/platform-settings.json",
+    );
   });
 
   it("parses Playwright environment overrides", () => {
@@ -90,6 +93,7 @@ describe("parseConfig", () => {
         ARK_COOKIE: "csrfToken=env-csrf; sessionid=ark-env",
         DEEPSEEK_API_KEY: "sk-env-test",
         DEEPSEEK_API_KEY_FILE: "secrets/ds.key",
+        PLATFORM_SETTINGS_FILE: "state/platforms.json",
       },
       "/workspace/app",
     );
@@ -141,6 +145,7 @@ describe("parseConfig", () => {
     expect(config.playwrightChannel).toBe("msedge");
     expect(config.playwrightPollMs).toBe(0);
     expect(config.playwrightLoginTimeoutMs).toBe(120_000);
+    expect(config.platformSettingsFile).toBe("/workspace/app/state/platforms.json");
     expect(config.providers.workbuddy.profileDir).toBe("/workspace/app/profiles/wb");
   });
 

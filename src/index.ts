@@ -1,5 +1,6 @@
-import { buildApp } from "./app.js";
+import { buildApp, startEnabledAutoSync } from "./app.js";
 import { loadEnvFiles, parseConfig } from "./config.js";
+import { PlatformSettingsStore } from "./core/platform-settings.js";
 import type { ProviderBuildContext, ProviderRuntime } from "./providers/contracts.js";
 import { providerManifests } from "./providers/registry.js";
 
@@ -33,7 +34,8 @@ async function main(): Promise<void> {
     providers[manifest.id] = manifest.createRuntime(context);
   }
 
-  const app = buildApp({ config, providers });
+  const platformSettings = new PlatformSettingsStore(config.platformSettingsFile);
+  const app = buildApp({ config, providers, platformSettings });
 
   const browsers = providerManifests
     .map((manifest) => providers[manifest.id]?.browser)
@@ -51,9 +53,7 @@ async function main(): Promise<void> {
   process.once("SIGTERM", () => shutdown("SIGTERM"));
 
   await app.listen({ host: config.host, port: config.port });
-  for (const browser of browsers) {
-    browser.startAutoSync();
-  }
+  startEnabledAutoSync(providers, platformSettings);
 
   const providerSummary = Object.fromEntries(
     providerManifests.map((manifest) => {

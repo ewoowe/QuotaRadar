@@ -35,6 +35,63 @@ function getInitialThemePreference() {
   }
 }
 
+async function readPlatformSettings() {
+  try {
+    const response = await fetch("/api/platforms", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return {};
+    }
+    const payload = await response.json();
+    return payload && typeof payload.platforms === "object" && payload.platforms
+      ? payload.platforms
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writePlatformEnabled(id, enabled) {
+  try {
+    const response = await fetch(`/api/platforms/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ enabled }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        message:
+          payload?.error?.message || `保存平台开关失败（HTTP ${response.status}）。`,
+      };
+    }
+    return {
+      ok: true,
+      platforms:
+        payload && typeof payload.platforms === "object" && payload.platforms
+          ? payload.platforms
+          : null,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.message
+          ? error.message
+          : "无法连接 QuotaRadar 本地服务。",
+    };
+  }
+}
+
 function setSingleStatusClass(element, target) {
   if (!element) {
     return;
@@ -75,22 +132,38 @@ function buildTabsHtml(platforms) {
 
 function buildPanelsHtml(platforms) {
   return platforms
-    .map(
-      (config) => `<section
+    .map((config) => {
+      const id = escapeHtml(config.id);
+      const name = escapeHtml(config.name);
+      return `<section
         class="platform-panel"
-        id="platform-panel-${escapeHtml(config.id)}"
-        data-platform-panel="${escapeHtml(config.id)}"
+        id="platform-panel-${id}"
+        data-platform-panel="${id}"
         role="tabpanel"
-        aria-labelledby="tab-${escapeHtml(config.id)}"
+        aria-labelledby="tab-${id}"
         hidden
       >
-        <div id="platform-root-${escapeHtml(config.id)}" class="platform-root${config.meta.gridClass ? ` ${escapeHtml(config.meta.gridClass)}` : ""}" aria-live="polite"></div>
-      </section>`,
-    )
+        <div class="platform-panel-toolbar" data-platform-toolbar="${id}">
+          <div class="platform-panel-toolbar-copy">
+            <span class="platform-panel-toolbar-title">${name} 平台开关</span>
+            <span class="platform-panel-toolbar-hint">关闭后前台不再请求该平台，后台停止定时更新，但凭据与登录态会保留。</span>
+          </div>
+          <div class="platform-switch-wrap">
+            <span class="platform-switch-error" id="platform-toggle-error-${id}" role="alert"></span>
+            <span class="platform-switch-state" id="platform-toggle-state-${id}">已启用</span>
+            <label class="platform-switch" title="开启或关闭 ${name}">
+              <input type="checkbox" id="platform-toggle-${id}" data-platform-toggle="${id}" role="switch" aria-checked="true" aria-label="启用 ${name}" checked>
+              <span class="platform-switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+        </div>
+        <div id="platform-root-${id}" class="platform-root${config.meta.gridClass ? ` ${escapeHtml(config.meta.gridClass)}` : ""}" aria-live="polite"></div>
+      </section>`;
+    })
     .join("");
 }
 
-export function startApp(platforms) {
+export async function startApp(platforms) {
   const tabsRoot = document.getElementById("platform-tabs");
   const panelsRoot = document.getElementById("platform-panels");
   if (!tabsRoot || !panelsRoot) {
@@ -175,11 +248,13 @@ export function startApp(platforms) {
   };
 
   let runtimeMap = new Map();
+  let settingsReady = false;
 
   const activeRuntime = () => runtimeMap.get(activePlatform) || platforms[0];
 
   const updateHeader = () => {
     const runtime = runtimeMap.get(activePlatform);
+    const enabled = Boolean(runtime && runtime.isEnabled());
     const busy = Boolean(
       runtime &&
         (runtime.state.loading ||
@@ -190,11 +265,15 @@ export function startApp(platforms) {
           runtime.state.action === "clear"),
     );
     if (refreshButton) {
-      refreshButton.disabled = busy;
-      refreshButton.classList.toggle("is-loading", busy);
+      refreshButton.disabled = !settingsReady || !enabled || busy;
+      refreshButton.classList.toggle("is-loading", settingsReady && enabled && busy);
     }
     if (refreshLabel) {
-      refreshLabel.textContent = busy ? "同步中…" : "刷新额度";
+      refreshLabel.textContent = !enabled
+        ? "平台已关闭"
+        : busy
+          ? "同步中…"
+          : "刷新额度";
     }
   };
 
@@ -206,6 +285,13 @@ export function startApp(platforms) {
         continue;
       }
       const state = runtime.state;
+      const tab = document.getElementById(`tab-${config.id}`);
+      const enabled = state.enabled !== false;
+      tab?.classList.toggle("is-disabled", !enabled);
+      if (!enabled) {
+        setSingleStatusClass(dot, "");
+        continue;
+      }
       const status = state.status;
       const waiting = isBrowserWaiting(status);
       let target = "";
@@ -256,6 +342,11 @@ export function startApp(platforms) {
     const envelope = state.envelope;
     const name = config.name;
 
+    if (state.enabled === false) {
+      lastChecked.textContent = `${name} 已关闭 · 前台请求与后台定时更新已暂停`;
+      return;
+    }
+
     if (state.loading || state.busy || state.action === "sync" || state.action === "login") {
       lastChecked.textContent = `正在同步 ${name} 额度…`;
       return;
@@ -281,6 +372,82 @@ export function startApp(platforms) {
     } else {
       lastChecked.textContent = `检查失败 · ${formatDateTime(envelope.checkedAt)}`;
     }
+  };
+
+  const updatePlatformToggle = (id, options = {}) => {
+    const runtime = runtimeMap.get(id);
+    const enabled =
+      typeof options.enabled === "boolean"
+        ? options.enabled
+        : runtime
+          ? runtime.isEnabled()
+          : true;
+    const pending = Boolean(options.pending);
+    const error = typeof options.error === "string" ? options.error : "";
+    const checkbox = document.getElementById(`platform-toggle-${id}`);
+    if (checkbox instanceof HTMLInputElement) {
+      checkbox.checked = enabled;
+      checkbox.disabled = pending;
+      checkbox.setAttribute("aria-checked", enabled ? "true" : "false");
+    }
+    const stateLabel = document.getElementById(`platform-toggle-state-${id}`);
+    if (stateLabel) {
+      stateLabel.textContent = pending ? "保存中…" : enabled ? "已启用" : "已关闭";
+    }
+    const errorLabel = document.getElementById(`platform-toggle-error-${id}`);
+    if (errorLabel) {
+      errorLabel.textContent = error;
+    }
+    document
+      .getElementById(`platform-panel-${id}`)
+      ?.classList.toggle("is-platform-disabled", !enabled);
+    updateTabs();
+    updateHeader();
+    updateLastChecked();
+  };
+
+  const startRuntimeRequests = (runtime) => {
+    if (!runtime || !runtime.isEnabled()) {
+      return;
+    }
+    if (runtime.config.capabilities.browser) {
+      void runtime.refreshStatus();
+    }
+    void runtime.load(false);
+  };
+
+  const handlePlatformToggle = async (id, enabled) => {
+    const runtime = runtimeMap.get(id);
+    if (!runtime) {
+      return;
+    }
+    if (runtime.isEnabled() === enabled) {
+      updatePlatformToggle(id, { enabled });
+      return;
+    }
+    if (!enabled) {
+      // Stop frontend timers and abort in-flight requests immediately.
+      runtime.setEnabled(false);
+      updatePlatformToggle(id, { enabled: false, pending: true });
+      const result = await writePlatformEnabled(id, false);
+      if (!result.ok) {
+        runtime.setEnabled(true);
+        updatePlatformToggle(id, { enabled: true, error: result.message });
+        startRuntimeRequests(runtime);
+        return;
+      }
+      updatePlatformToggle(id, { enabled: false });
+      return;
+    }
+    updatePlatformToggle(id, { enabled: true, pending: true });
+    const result = await writePlatformEnabled(id, true);
+    if (!result.ok) {
+      updatePlatformToggle(id, { enabled: false, error: result.message });
+      return;
+    }
+    runtime.setEnabled(true);
+    updatePlatformToggle(id, { enabled: true });
+    startRuntimeRequests(runtime);
   };
 
   const helpers = {
@@ -329,6 +496,9 @@ export function startApp(platforms) {
   };
 
   const shouldAutoRefresh = (runtime) => {
+    if (!runtime.isEnabled()) {
+      return false;
+    }
     const state = runtime.state;
     const status = state.status;
     if (
@@ -343,7 +513,7 @@ export function startApp(platforms) {
   };
 
   const autoRefreshAll = () => {
-    if (document.visibilityState !== "visible") {
+    if (!settingsReady || document.visibilityState !== "visible") {
       return;
     }
     for (const runtime of runtimeMap.values()) {
@@ -418,6 +588,9 @@ export function startApp(platforms) {
   }
 
   refreshButton?.addEventListener("click", () => {
+    if (!settingsReady) {
+      return;
+    }
     const runtime = activeRuntime();
     if (runtime) {
       void runtime.load(true);
@@ -433,6 +606,9 @@ export function startApp(platforms) {
       switchPlatform(platformTab.getAttribute("data-platform-tab"));
       return;
     }
+    if (!settingsReady) {
+      return;
+    }
     const target = event.target.closest("[data-action]");
     if (!target) {
       return;
@@ -443,6 +619,21 @@ export function startApp(platforms) {
         break;
       }
     }
+  });
+
+  panelsRoot.addEventListener("change", (event) => {
+    if (!(event.target instanceof HTMLInputElement)) {
+      return;
+    }
+    const id = event.target.getAttribute("data-platform-toggle");
+    if (!id) {
+      return;
+    }
+    if (!settingsReady) {
+      event.target.checked = runtimeMap.get(id)?.isEnabled() ?? true;
+      return;
+    }
+    void handlePlatformToggle(id, event.target.checked);
   });
 
   document.addEventListener("keydown", (event) => {
@@ -494,12 +685,19 @@ export function startApp(platforms) {
   applyThemePreference(getInitialThemePreference());
   applyPlatformUi();
 
-  for (const runtime of runtimeMap.values()) {
-    if (runtime.config.capabilities.browser) {
-      void runtime.refreshStatus();
+  const platformSettings = await readPlatformSettings();
+  for (const config of platforms) {
+    const runtime = runtimeMap.get(config.id);
+    const enabled = platformSettings[config.id] !== false;
+    if (!enabled) {
+      runtime.setEnabled(false, { silent: true });
+      runtime.render();
     }
+    updatePlatformToggle(config.id, { enabled });
   }
+  settingsReady = true;
+  applyPlatformUi();
   for (const runtime of runtimeMap.values()) {
-    void runtime.load(false);
+    startRuntimeRequests(runtime);
   }
 }

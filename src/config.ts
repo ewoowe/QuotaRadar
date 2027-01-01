@@ -13,6 +13,7 @@ export interface AppConfig {
   playwrightExecutablePath: string | undefined;
   playwrightPollMs: number;
   playwrightLoginTimeoutMs: number;
+  platformSettingsFile?: string;
   providers: Record<ProviderId, ProviderConfig>;
 }
 
@@ -134,6 +135,10 @@ export function parseConfig(
         60,
         3_600,
       ) * 1_000,
+    platformSettingsFile: path.resolve(
+      cwd,
+      env.PLATFORM_SETTINGS_FILE?.trim() || "data/platform-settings.json",
+    ),
     providers: parseProviderConfigs(env, cwd, playwrightHeadless),
   };
 }

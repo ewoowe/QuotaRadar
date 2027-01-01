@@ -37,6 +37,7 @@ export interface PlaywrightController {
   getScreenshot(): { buffer: Buffer; version: number } | null;
   syncNow(): Promise<QuotaEnvelope>;
   startAutoSync(): void;
+  stopAutoSync?(): void;
   close(): Promise<void>;
   clearCredentials?(): Promise<void>;
 }

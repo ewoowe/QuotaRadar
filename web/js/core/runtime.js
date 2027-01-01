@@ -58,7 +58,11 @@ export class PlatformRuntime {
     this.domId = `platform-root-${this.id}`;
     this.statusPollTimer = null;
     this.statusPollInFlight = false;
+    this.statusPollToken = 0;
+    this.requestEpoch = 0;
+    this.abortController = new AbortController();
     this.state = {
+      enabled: true,
       envelope: null,
       loading: false,
       busy: false,
@@ -73,6 +77,58 @@ export class PlatformRuntime {
           ? config.initialExtraState()
           : { ...(config.initialExtraState || {}) },
     };
+  }
+
+  isEnabled() {
+    return this.state.enabled !== false;
+  }
+
+  isRequestActive(epoch) {
+    return this.isEnabled() && epoch === this.requestEpoch;
+  }
+
+  requestJson(url, options = {}) {
+    return requestJson(url, {
+      ...options,
+      signal: this.abortController.signal,
+    });
+  }
+
+  /**
+   * Enables or disables this platform on the frontend. Disabling cancels
+   * timers and in-flight requests immediately; credentials stay on the server.
+   */
+  setEnabled(enabled, options = {}) {
+    const next = Boolean(enabled);
+    if (this.isEnabled() === next) {
+      return;
+    }
+    this.state.enabled = next;
+    this.requestEpoch += 1;
+    this.statusPollToken += 1;
+    this.statusPollInFlight = false;
+    clearTimeout(this.statusPollTimer);
+    this.statusPollTimer = null;
+    this.abortController.abort();
+    this.abortController = new AbortController();
+    this.state.loading = false;
+    this.state.busy = false;
+    this.state.action = null;
+    this.state.requestError = null;
+    this.state.formError = null;
+    if (!next) {
+      this.state.envelope = null;
+      this.state.status = null;
+      this.state.browserUnavailable = false;
+      this.state.visibleCount = this.config.pageSize ?? DEFAULT_PACK_PAGE_SIZE;
+      this.state.extra =
+        typeof this.config.initialExtraState === "function"
+          ? this.config.initialExtraState()
+          : { ...(this.config.initialExtraState || {}) };
+    }
+    if (!options.silent) {
+      this.notifyUi();
+    }
   }
 
   getSnapshot() {
@@ -116,11 +172,12 @@ export class PlatformRuntime {
   }
 
   async load(force = false, mode = "auto") {
-    if (this.state.loading) {
+    if (!this.isEnabled() || this.state.loading) {
       return;
     }
     const config = this.config;
     const state = this.state;
+    const epoch = this.requestEpoch;
     const useSync = this.shouldUseBrowserSync(force, mode);
     let url = config.endpoints.quota;
     let method = "GET";
@@ -137,7 +194,10 @@ export class PlatformRuntime {
     this.notifyUi();
 
     try {
-      const { response, payload } = await requestJson(url, { method });
+      const { response, payload } = await this.requestJson(url, { method });
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       if (!response.ok || !payload || typeof payload.status !== "string") {
         const message =
           payload?.error && typeof payload.error.message === "string"
@@ -152,20 +212,25 @@ export class PlatformRuntime {
         this.resetSnapshotViewState();
       }
     } catch (error) {
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       state.requestError = friendlyErrorMessage(error);
     } finally {
-      state.loading = false;
-      state.busy = false;
-      this.notifyUi();
-      this.helpers.markLoadFinished?.();
-      if (useSync) {
-        void this.refreshStatus();
+      if (this.isRequestActive(epoch)) {
+        state.loading = false;
+        state.busy = false;
+        this.notifyUi();
+        this.helpers.markLoadFinished?.();
+        if (useSync) {
+          void this.refreshStatus();
+        }
       }
     }
   }
 
   scheduleStatusPoll() {
-    if (!this.config.capabilities.browser) {
+    if (!this.isEnabled() || !this.config.capabilities.browser) {
       return;
     }
     clearTimeout(this.statusPollTimer);
@@ -178,21 +243,32 @@ export class PlatformRuntime {
     const delay = fast
       ? this.config.browser.fastPollMs ?? 1500
       : this.config.browser.pollIntervalMs ?? 15000;
+    const epoch = this.requestEpoch;
     this.statusPollTimer = setTimeout(() => {
+      this.statusPollTimer = null;
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       void this.refreshStatus();
     }, delay);
   }
 
   async refreshStatus() {
-    if (!this.config.capabilities.browser || this.statusPollInFlight) {
+    if (!this.isEnabled() || !this.config.capabilities.browser || this.statusPollInFlight) {
       return;
     }
+    const epoch = this.requestEpoch;
+    const token = ++this.statusPollToken;
     this.statusPollInFlight = true;
     clearTimeout(this.statusPollTimer);
+    this.statusPollTimer = null;
     try {
-      const { response, payload } = await requestJson(
+      const { response, payload } = await this.requestJson(
         `${this.config.endpoints.browserBase}/status`,
       );
+      if (!this.isRequestActive(epoch) || token !== this.statusPollToken) {
+        return;
+      }
       if (response.status === 404) {
         this.state.browserUnavailable = true;
         this.render();
@@ -216,7 +292,7 @@ export class PlatformRuntime {
         this.config.onLoginCompleted?.(this);
         if (this.state.loading) {
           setTimeout(() => {
-            if (!this.state.loading) {
+            if (this.isRequestActive(epoch) && !this.state.loading) {
               void this.load(false);
             }
           }, 600);
@@ -241,8 +317,12 @@ export class PlatformRuntime {
     } catch {
       // Keep the previous status if the local service is temporarily unavailable.
     } finally {
-      this.statusPollInFlight = false;
-      this.scheduleStatusPoll();
+      if (token === this.statusPollToken) {
+        this.statusPollInFlight = false;
+        if (this.isRequestActive(epoch)) {
+          this.scheduleStatusPoll();
+        }
+      }
     }
   }
 
@@ -265,22 +345,25 @@ export class PlatformRuntime {
   }
 
   async startLogin(reset = false) {
-    if (this.state.action || this.state.loading) {
+    if (!this.isEnabled() || this.state.action || this.state.loading) {
       return;
     }
-    const browser = this.config.browser;
+    const epoch = this.requestEpoch;
     this.state.action = "login";
     this.state.formError = null;
     this.state.requestError = null;
     this.notifyUi();
     try {
-      const { response, payload } = await requestJson(
+      const { response, payload } = await this.requestJson(
         `${this.config.endpoints.browserBase}/login/start`,
         {
           method: "POST",
           body: JSON.stringify({ reset: Boolean(reset) }),
         },
       );
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
         const message =
           payload?.error?.message ||
@@ -293,60 +376,74 @@ export class PlatformRuntime {
         await this.load(false);
       }
     } catch (error) {
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       this.setLocalBrowserError(
         error instanceof Error
           ? error.message
           : `启动 ${this.config.name} 扫码登录失败。`,
       );
     } finally {
-      this.state.action = null;
-      this.notifyUi();
-      void this.refreshStatus();
+      if (this.isRequestActive(epoch)) {
+        this.state.action = null;
+        this.notifyUi();
+        void this.refreshStatus();
+      }
     }
   }
 
   async cancelLogin() {
-    if (this.state.action) {
+    if (!this.isEnabled() || this.state.action) {
       return;
     }
+    const epoch = this.requestEpoch;
     this.state.action = "cancel";
     this.notifyUi();
     try {
-      const { response, payload } = await requestJson(
+      const { response, payload } = await this.requestJson(
         `${this.config.endpoints.browserBase}/login/cancel`,
         { method: "POST" },
       );
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       if (response.ok && payload && typeof payload.loggedIn === "boolean") {
         this.state.status = payload;
       }
     } catch {
       // Ignore cancel failures and refresh the real status below.
     } finally {
-      this.state.action = null;
-      this.notifyUi();
-      void this.refreshStatus();
+      if (this.isRequestActive(epoch)) {
+        this.state.action = null;
+        this.notifyUi();
+        void this.refreshStatus();
+      }
     }
   }
 
   async syncNow() {
-    if (this.state.action || this.state.loading) {
+    if (!this.isEnabled() || this.state.action || this.state.loading) {
       return;
     }
+    const epoch = this.requestEpoch;
     this.state.action = "sync";
     this.state.requestError = null;
     this.notifyUi();
     try {
       await this.load(false, "sync");
     } finally {
-      this.state.action = null;
-      this.notifyUi();
-      void this.refreshStatus();
+      if (this.isRequestActive(epoch)) {
+        this.state.action = null;
+        this.notifyUi();
+        void this.refreshStatus();
+      }
     }
   }
 
   async saveCredential() {
     const credential = this.config.credential;
-    if (!credential || this.state.action || this.state.loading) {
+    if (!this.isEnabled() || !credential || this.state.action || this.state.loading) {
       return;
     }
     const input = document.getElementById(credential.inputId);
@@ -357,17 +454,21 @@ export class PlatformRuntime {
       this.notifyUi();
       return;
     }
+    const epoch = this.requestEpoch;
     this.state.action = "save";
     this.state.formError = null;
     this.notifyUi();
     try {
-      const { response, payload } = await requestJson(
+      const { response, payload } = await this.requestJson(
         this.config.endpoints.credential,
         {
           method: "POST",
           body: JSON.stringify({ [credential.payloadKey]: raw }),
         },
       );
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       if (!response.ok || !payload || payload.ok !== true) {
         const message =
           payload?.error?.message ||
@@ -383,22 +484,27 @@ export class PlatformRuntime {
         await this.load(false);
       }
     } catch (error) {
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       this.state.formError =
         error instanceof Error
           ? error.message
           : `保存 ${this.config.name} 凭据失败。`;
     } finally {
-      this.state.action = null;
-      this.notifyUi();
-      if (this.config.capabilities.browser) {
-        void this.refreshStatus();
+      if (this.isRequestActive(epoch)) {
+        this.state.action = null;
+        this.notifyUi();
+        if (this.config.capabilities.browser) {
+          void this.refreshStatus();
+        }
       }
     }
   }
 
   async clearCredentials() {
     const endpoints = this.config.endpoints;
-    if (this.state.action || this.state.loading) {
+    if (!this.isEnabled() || this.state.action || this.state.loading) {
       return;
     }
     const confirmMessage =
@@ -407,14 +513,18 @@ export class PlatformRuntime {
     if (!window.confirm(confirmMessage)) {
       return;
     }
+    const epoch = this.requestEpoch;
     this.state.action = "clear";
     this.state.formError = null;
     this.notifyUi();
     try {
-      const { response, payload } = await requestJson(
+      const { response, payload } = await this.requestJson(
         endpoints.clearCredentials || endpoints.credential,
         { method: "DELETE" },
       );
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       if (!response.ok || (payload && payload.ok === false)) {
         const message =
           payload?.error?.message ||
@@ -446,15 +556,20 @@ export class PlatformRuntime {
       }
       this.config.onCleared?.(this);
     } catch (error) {
+      if (!this.isRequestActive(epoch)) {
+        return;
+      }
       this.state.requestError =
         error instanceof Error
           ? error.message
           : `清除 ${this.config.name} 凭据失败。`;
     } finally {
-      this.state.action = null;
-      this.notifyUi();
-      if (this.config.capabilities.browser) {
-        void this.refreshStatus();
+      if (this.isRequestActive(epoch)) {
+        this.state.action = null;
+        this.notifyUi();
+        if (this.config.capabilities.browser) {
+          void this.refreshStatus();
+        }
       }
     }
   }
@@ -463,6 +578,9 @@ export class PlatformRuntime {
     const prefix = `${this.actionPrefix}-`;
     if (!action || !action.startsWith(prefix)) {
       return false;
+    }
+    if (!this.isEnabled()) {
+      return true;
     }
     const suffix = action.slice(prefix.length);
     if (suffix === "refresh") {
@@ -497,10 +615,8 @@ export class PlatformRuntime {
     }
     return true;
   }
-
 }
 
 export function createRuntime(config, helpers) {
   return new PlatformRuntime(config, helpers);
 }
-

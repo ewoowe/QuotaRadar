@@ -14,7 +14,7 @@
 ├─ 浏览器看板 web/（原生 HTML / CSS / ES Modules，无需前端构建）
 │    ├─ js/core/：通用页面壳、平台运行时、状态机、浏览器面板与卡片组件
 │    ├─ js/platforms/：9 个平台薄扩展（元数据 / 接口 / 文案 / 凭据表单 / 卡片渲染）
-│    └─ 每 60 秒轮询九个平台接口；当前平台标签存 localStorage
+│    └─ 启动时读取 /api/platforms；每 60 秒轮询已启用平台接口；当前平台标签存 localStorage
 └─ 单进程 Node.js + Fastify（默认 127.0.0.1:3000，src/index.ts → src/app.ts）
      ├─ src/providers/registry.ts：9 个平台适配清单，驱动配置解析、运行时装配与路由注册
      ├─ src/app.ts：通用 HTTP 路由（额度 / 刷新 / 凭据 / Playwright）与静态资源白名单
@@ -50,6 +50,7 @@
 - 每个 Service 用单个 `inFlight` Promise 合并并发请求；Playwright 的 `startLogin` / `syncNow` 同样串行去重。
 - 安全边界：Fastify 仅注册 `web/` 白名单静态资源路由并下发 CSP 与 `X-Content-Type-Options` 等响应头；`/api/` 与额度响应设置 `cache-control: no-store`；日志脱敏 Cookie、Authorization 与 Set-Cookie。
 - 主题：看板支持浅色、深色与跟随系统三种主题模式，顶栏「主题模式」菜单可随时切换并保存到浏览器 `localStorage`（`quota-radar:theme`）；默认跟随系统 `prefers-color-scheme`，系统主题变化时自动同步。`theme-init.js` 在样式加载前设置主题，避免深色主题下首屏闪白。在线/离线/同步等状态点使用主题无关色（`--status-*`），在浅色、深色与跟随系统主题下保持颜色一致。
+- 平台开关：每个平台页面顶部提供独立开关（默认全部启用），状态持久化到后端 `data/platform-settings.json`（可用 `PLATFORM_SETTINGS_FILE` 覆盖，目录已被 `.gitignore` 忽略），对应接口为 `GET /api/platforms` 与 `PUT /api/platforms/:id`。关闭后前端立即停止该平台的全部请求与状态轮询并取消进行中的请求，后端停止该平台 Playwright 定时采集（重启后仍保持关闭）；已保存的凭据文件、浏览器 Profile 与登录态都会保留，重新开启后恢复前台请求与后台定时采集。
 
 ## 接入方式
 
@@ -210,7 +211,8 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - 蚂蚁数科 MaaS 网页额度采集：支付宝扫码登录（Playwright 持久化会话，自动定时采集并展示二维码）或 Cookie 直连读取 Token Plan for Agent 的可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细
 - 七牛云网页资源包采集：微信扫码登录（Playwright 持久化会话，无头模式自动切换微信登录并展示二维码）或 Cookie 直连读取财务中心资源包余量、有效期、当月用量与资源包明细
 - 火山方舟网页模型额度采集：默认抖音授权扫码登录（Playwright 持久化会话，自动打开登录弹窗并选择抖音授权）或 Cookie 直连读取模型开通状态、免费推理额度与数据权限资源包明细
-- 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS、七牛云与火山方舟之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，后台同步与每 60 秒的前端轮询继续运行
+- 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS、七牛云与火山方舟之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，已启用平台的后台同步与每 60 秒的前端轮询继续运行
+- 每个平台页面顶部提供独立开关：关闭后前台不再请求该平台、后台不再定时更新，凭据与登录态保留；开关状态持久化并支持重启后保持
 - 手动 Cookie / API Key 备用通道，凭据缺失/无效/上游异常完整提示
 - 各凭据平台提供「清除凭据」按钮：后台清理已保存的 Key / Cookie、登录标记、浏览器会话与内存快照，接口返回 `not_configured`，页面立即回到登录/接入页，可粘贴新的凭据；Key 或 Cookie 无效时同样返回登录/接入页
 - 本地运行，默认监听 `127.0.0.1:3000`
@@ -227,7 +229,7 @@ cp .env.example .env
 npm run dev
 ```
 
-打开 <http://127.0.0.1:3000>。左侧是 **WorkBuddy / DeepSeek / Trae / Qoder CN / 豆包工作 / Loomy / 蚂蚁数科 / 七牛云 / 火山方舟** 九个平台标签，当前视图保存在浏览器 `localStorage`；顶部「刷新额度」只刷新当前平台，后台自动采集和每 60 秒的轮询不受切换影响。首次没有数据时，WorkBuddy 视图显示接入指引及其下方的 **Playwright 浏览器采集** 面板，其他平台视图各自显示接入指引。
+打开 <http://127.0.0.1:3000>。左侧是 **WorkBuddy / DeepSeek / Trae / Qoder CN / 豆包工作 / Loomy / 蚂蚁数科 / 七牛云 / 火山方舟** 九个平台标签，当前视图保存在浏览器 `localStorage`；顶部「刷新额度」只刷新当前平台，已启用平台的后台自动采集和每 60 秒的轮询不受切换影响。每个平台页面顶部的「平台开关」可即时暂停或恢复该平台：关闭后前台不再请求该平台、后台停止定时更新，已保存的凭据与浏览器登录态会保留；开关状态保存在后端，刷新或重启后继续生效。首次没有数据时，WorkBuddy 视图显示接入指引及其下方的 **Playwright 浏览器采集** 面板，其他平台视图各自显示接入指引。
 
 DeepSeek 接入最简单：在 <https://platform.deepseek.com/api_keys> 创建 API Key，切换到左侧 **DeepSeek** 标签，直接粘贴到接入页输入框并点击「保存并检测」（后端写入 `.secrets/deepseek.api_key`，权限 600）；也可以手动写入该文件后点击「重新检测」，不需要浏览器或 Playwright。API Key 无效时会停留在接入页；点击「清除凭据」可删除 Key 并返回接入页重新粘贴。
 
@@ -449,6 +451,7 @@ chmod 600 .secrets/workbuddy.cookie
 | `DEEPSEEK_API_KEY_FILE` | `.secrets/deepseek.api_key` | DeepSeek API Key 文件路径（看板粘贴保存也写入这里） |
 | `DEEPSEEK_API_KEY` | 无 | 直接提供 DeepSeek API Key；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
 | `QUOTA_CACHE_TTL_SECONDS` | `60` | Cookie / DeepSeek 查询成功结果的缓存秒数（Playwright 优先快照不受此项影响） |
+| `PLATFORM_SETTINGS_FILE` | `data/platform-settings.json` | 平台开关持久化文件路径（记录各平台启用状态） |
 | `WORKBUDDY_PROFILE_DIR` | `.secrets/workbuddy-profile` | Playwright 持久化 Chrome Profile 目录 |
 | `TRAE_PROFILE_DIR` | `.secrets/trae-profile` | Trae Playwright 持久化 Chrome Profile 目录 |
 | `QODER_PROFILE_DIR` | `.secrets/qoder-profile` | Qoder CN Playwright 持久化 Chrome Profile 目录 |
@@ -483,6 +486,8 @@ chmod 600 .secrets/workbuddy.cookie
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /healthz` | 健康检查 |
+| `GET /api/platforms` | 读取九个平台的启用开关状态 `{ "platforms": { "<id>": true } }` |
+| `PUT /api/platforms/:id` | 设置指定平台启用开关，请求体 `{ "enabled": false }`；关闭时停止该平台后台定时采集，开启时恢复，凭据与登录态保留 |
 | `GET /api/quota` | 读取当前额度封装；有优先快照时返回最近一次浏览器采集的数据 |
 | `POST /api/quota/refresh` | Cookie 模式强制查询；有优先快照时返回当前快照 |
 | `POST /api/workbuddy/cookie` | 保存看板粘贴的 WorkBuddy Cookie 到 `.secrets/workbuddy.cookie`、清理旧 Playwright 会话与优先快照后立即查询，请求体 `{ "cookie": "..." }` |

@@ -16,13 +16,15 @@ import {
   sendEnvelope,
 } from "./core/http.js";
 import type { PlaywrightController } from "./browser/types.js";
+import { PlatformSettingsStore } from "./core/platform-settings.js";
 import type { ProviderManifest, ProviderRuntime } from "./providers/contracts.js";
-import { providerManifests } from "./providers/registry.js";
+import { getProviderManifest, providerManifests } from "./providers/registry.js";
 
 export interface BuildAppOptions {
   config: AppConfig;
   providers: Partial<Record<string, ProviderRuntime>>;
   webRoot?: string;
+  platformSettings?: PlatformSettingsStore;
 }
 
 const DEFAULT_WEB_ROOT = fileURLToPath(new URL("../web", import.meta.url));
@@ -352,6 +354,67 @@ function registerBrowserRoutes(
   );
 }
 
+/** Starts auto-sync only for platforms currently enabled in settings. */
+export function startEnabledAutoSync(
+  providers: Partial<Record<string, ProviderRuntime>>,
+  platformSettings: PlatformSettingsStore,
+): void {
+  for (const manifest of providerManifests) {
+    if (!platformSettings.isEnabled(manifest.id)) {
+      continue;
+    }
+    providers[manifest.id]?.browser?.startAutoSync();
+  }
+}
+
+function registerPlatformSettingsRoutes(
+  app: FastifyInstance,
+  options: BuildAppOptions,
+  platformSettings: PlatformSettingsStore,
+): void {
+  app.get("/api/platforms", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return reply.send({ platforms: platformSettings.all() });
+  });
+
+  app.put("/api/platforms/:id", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const params = request.params as { id?: unknown };
+    const id = typeof params.id === "string" ? params.id : "";
+    const manifest = getProviderManifest(id);
+    if (!manifest) {
+      return reply.status(404).send({
+        error: { code: "UNKNOWN_PLATFORM", message: "未知平台。" },
+      });
+    }
+    const body =
+      request.body && typeof request.body === "object"
+        ? (request.body as { enabled?: unknown })
+        : {};
+    if (typeof body.enabled !== "boolean") {
+      return reply.status(400).send({
+        error: { code: "INVALID_ENABLED", message: "enabled 必须是布尔值。" },
+      });
+    }
+    const enabled = body.enabled;
+    await platformSettings.setEnabled(manifest.id, enabled);
+    const runtime = options.providers[manifest.id];
+    if (runtime?.browser) {
+      if (enabled) {
+        runtime.browser.startAutoSync();
+      } else {
+        runtime.browser.stopAutoSync?.();
+      }
+    }
+    return reply.send({
+      ok: true,
+      id: manifest.id,
+      enabled,
+      platforms: platformSettings.all(),
+    });
+  });
+}
+
 function registerProvider(
   app: FastifyInstance,
   manifest: ProviderManifest,
@@ -407,6 +470,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     service: "quota-radar",
     time: new Date().toISOString(),
   }));
+
+  const platformSettings =
+    options.platformSettings ??
+    new PlatformSettingsStore(options.config.platformSettingsFile);
+  registerPlatformSettingsRoutes(app, options, platformSettings);
 
   for (const manifest of providerManifests) {
     const runtime = options.providers[manifest.id];

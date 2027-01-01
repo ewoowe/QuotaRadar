@@ -122,6 +122,17 @@ function renderSecondaryPanel(config, runtime, includeCredentialBar = true) {
   });
 }
 
+function renderPlatformDisabledPanel(config) {
+  return renderStatePanel({
+    ariaLabel: `${config.name} 已关闭`,
+    className: "platform-disabled-panel",
+    icon: ICONS.power,
+    iconClass: "state-icon state-icon--off",
+    title: `${config.name} 已关闭`,
+    descriptionHtml: `该平台当前已关闭：前台不会再请求 ${escapeHtml(config.name)} 后端，后台也已暂停定时更新；<strong>已保存的凭据和浏览器登录态会保留</strong>，打开上方开关即可恢复。`,
+  });
+}
+
 export function renderPlatformView(runtime) {
   const root = document.getElementById(runtime.domId);
   if (!root) {
@@ -129,6 +140,10 @@ export function renderPlatformView(runtime) {
   }
   const config = runtime.config;
   const state = runtime.state;
+  if (state.enabled === false) {
+    setHtmlIfChanged(root, renderPlatformDisabledPanel(config));
+    return;
+  }
   const browserAvailable = config.capabilities.browser && !state.browserUnavailable;
 
   if (browserAvailable && isBrowserWaiting(state.status)) {

@@ -36,6 +36,8 @@ export const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 19.5 6v5.6c0 4.3-3 7.6-7.5 9.4-4.5-1.8-7.5-5.1-7.5-9.4V6L12 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8.2v4.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="15.7" r="1.1" fill="currentColor"/></svg>',
   monitor:
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2.8" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 20.5h7M12 17.5v3M8 10.2l2.2 1.8L8 13.8M12.8 13.8H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  power:
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 6.7a8 8 0 1 0 9.6 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
 };
 
 const ESCAPE_MAP = {
