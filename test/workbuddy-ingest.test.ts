@@ -17,11 +17,11 @@ function validPayload() {
 }
 
 describe("buildWorkBuddySnapshotFromIngest", () => {
-  it("normalizes browser-collected responses and marks the source as browser_extension", () => {
+  it("normalizes browser-collected responses with the Playwright source", () => {
     const snapshot = buildWorkBuddySnapshotFromIngest(validPayload(), TEST_NOW);
 
     expect(snapshot.bucket).toMatchObject({
-      source: "browser_extension",
+      source: "playwright",
       limit: 4500,
       remaining: 2860,
       used: 1640,
@@ -30,7 +30,7 @@ describe("buildWorkBuddySnapshotFromIngest", () => {
     expect(snapshot.expiry.activeBatchCount).toBe(3);
     expect(snapshot.expiry.nextLabel).toBe("每日签到");
     expect(snapshot.warnings).toEqual([]);
-    expect(snapshot.sourceNote).toContain("浏览器扩展");
+    expect(snapshot.sourceNote).toContain("Playwright");
     expect(snapshot.sourceNote).not.toContain("Cookie 中");
   });
 

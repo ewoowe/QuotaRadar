@@ -16,7 +16,7 @@ export class QuotaService extends ProviderQuotaService<WorkBuddySnapshot> {
     super({
       codePrefix: "WORKBUDDY",
       notConfiguredMessage:
-        "尚未配置 WorkBuddy 数据源，可使用浏览器扩展或登录 Cookie。",
+        "尚未配置 WorkBuddy 数据源，可使用 Playwright 扫码登录或粘贴登录 Cookie。",
       queryFailedMessage: "WorkBuddy 额度查询失败，请稍后重试。",
       credentialSource: options.cookieSource,
       loadSnapshot: (cookie) => options.fetcher.fetchQuota(cookie),

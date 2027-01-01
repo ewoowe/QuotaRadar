@@ -7,7 +7,6 @@ import {
   WorkBuddyCookieSource,
 } from "./cookie.js";
 import { PlaywrightWorkBuddyCollector } from "./playwright.js";
-import { registerWorkBuddyRoutes } from "./routes.js";
 import { QuotaService } from "./service.js";
 
 export const workbuddyManifest: ProviderManifest = {
@@ -87,6 +86,5 @@ export const workbuddyManifest: ProviderManifest = {
     });
     return { service, browser, credentialSource: cookieSource };
   },
-  registerExtraRoutes: registerWorkBuddyRoutes,
 };
 

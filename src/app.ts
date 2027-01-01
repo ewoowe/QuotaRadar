@@ -273,7 +273,6 @@ function registerProvider(
       return reply.send({ ok: true, cleared: true });
     });
   }
-  manifest.registerExtraRoutes?.(app, runtime);
 }
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {

@@ -1,10 +1,7 @@
 import { ProviderError } from "../../core/errors.js";
 import type { QuotaSource } from "../../core/types.js";
 import type { WorkBuddySnapshot } from "./types.js";
-import {
-  WORKBUDDY_EXTENSION_SOURCE_NOTE,
-  WORKBUDDY_PLAYWRIGHT_SOURCE_NOTE,
-} from "./constants.js";
+import { WORKBUDDY_PLAYWRIGHT_SOURCE_NOTE } from "./constants.js";
 import {
   extractAccounts,
   extractSummaryData,
@@ -31,7 +28,7 @@ export interface WorkBuddySnapshotBuildOptions {
 
 /**
  * Builds a normalised snapshot from raw quota API responses collected inside
- * an authenticated browser page (either by the extension or Playwright).
+ * an authenticated WorkBuddy page by Playwright.
  * Only quota responses are passed in — never cookies or page content.
  */
 export function buildWorkBuddySnapshotFromIngest(
@@ -41,12 +38,12 @@ export function buildWorkBuddySnapshotFromIngest(
 ): WorkBuddySnapshot {
   const body = asRecord(payload);
   if (!body) {
-    throw new ProviderError("UPSTREAM_INVALID_RESPONSE", "扩展上报的数据格式无效。");
+    throw new ProviderError("UPSTREAM_INVALID_RESPONSE", "WorkBuddy 页面采集的数据格式无效。");
   }
 
   const summary = asRecord(body.summary);
   if (!summary) {
-    throw new ProviderError("UPSTREAM_INVALID_RESPONSE", "扩展上报的数据缺少 summary。");
+    throw new ProviderError("UPSTREAM_INVALID_RESPONSE", "WorkBuddy 页面采集的数据缺少 summary。");
   }
 
   if (!isSuccessfulApiBody(summary)) {
@@ -56,13 +53,13 @@ export function buildWorkBuddySnapshotFromIngest(
         : "非成功响应";
     throw new ProviderError(
       "UPSTREAM_INVALID_RESPONSE",
-      `扩展上报的 WorkBuddy 汇总响应无效（${errorField}）。`,
+      `WorkBuddy 页面采集的汇总响应无效（${errorField}）。`,
     );
   }
 
   const summaryData = extractSummaryData(summary);
   if (!summaryData) {
-    throw new ProviderError("UPSTREAM_INVALID_RESPONSE", "扩展上报的 WorkBuddy 汇总数据为空。");
+    throw new ProviderError("UPSTREAM_INVALID_RESPONSE", "WorkBuddy 页面采集的汇总数据为空。");
   }
 
   const warnings: string[] = [];
@@ -85,12 +82,8 @@ export function buildWorkBuddySnapshotFromIngest(
     warnings,
   });
 
-  const source = options.source ?? "browser_extension";
-  const sourceNote =
-    options.sourceNote ??
-    (source === "playwright"
-      ? WORKBUDDY_PLAYWRIGHT_SOURCE_NOTE
-      : WORKBUDDY_EXTENSION_SOURCE_NOTE);
+  const source = options.source ?? "playwright";
+  const sourceNote = options.sourceNote ?? WORKBUDDY_PLAYWRIGHT_SOURCE_NOTE;
 
   return {
     ...snapshot,

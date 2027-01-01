@@ -65,7 +65,7 @@ export class ProviderQuotaService<
     return this.okEnvelope(snapshot, now, false);
   }
 
-  /** Alias used by ingested/browser-extension snapshots (takes precedence). */
+  /** Alias used by browser-collected snapshots (takes precedence). */
   acceptIngestedSnapshot(snapshot: TSnapshot): QuotaEnvelope<TSnapshot> {
     this.cache = null;
     return this.acceptSnapshot(snapshot);

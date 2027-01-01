@@ -207,7 +207,7 @@ describe("QuotaService", () => {
     expect(secondEnvelope.cached).toBe(false);
   });
 
-  it("prefers an ingested browser snapshot and never falls back to cookie fetching", async () => {
+  it("prefers a browser-collected snapshot and never falls back to cookie fetching", async () => {
     let now = new Date(TEST_NOW);
     const fetcher = {
       fetchQuota: vi.fn(async () => {
@@ -236,7 +236,7 @@ describe("QuotaService", () => {
       status: "ok",
       cached: false,
       stale: false,
-      snapshot: { bucket: { source: "browser_extension", remaining: 2860 } },
+      snapshot: { bucket: { source: "playwright", remaining: 2860 } },
     });
 
     const first = await service.getQuota();

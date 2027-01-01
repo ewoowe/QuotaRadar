@@ -536,117 +536,21 @@ describe("QuotaRadar HTTP app", () => {
     });
   });
 
-  it("accepts a browser extension ingest and serves it without any cookie", async () => {
-    const fetcher = {
-      fetchQuota: vi.fn(async () => {
-        throw new Error("cookie fetch must not be called when browser data was ingested");
-      }),
-    };
-    const { app } = createTestApp({ cookie: null, fetcher });
-    const payload = {
-      summary: { code: 0, data: createSummaryData() },
-      freePackages: { code: 0, data: { Accounts: createFreeAccounts() } },
-      paidPackages: { code: 0, data: { Accounts: createPaidAccounts() } },
-    };
-
-    const ingest = await app.inject({
+  it("does not expose the removed browser extension ingest endpoint", async () => {
+    const { app } = createTestApp();
+    const post = await app.inject({
       method: "POST",
       url: "/api/ingest/workbuddy",
-      headers: { origin: "chrome-extension://abcdefghijklmnop" },
-      payload,
+      payload: { summary: { code: 0, data: {} } },
     });
-    expect(ingest.statusCode).toBe(200);
-    expect(ingest.headers["access-control-allow-origin"]).toBe(
-      "chrome-extension://abcdefghijklmnop",
-    );
-    expect(JSON.parse(ingest.body)).toMatchObject({
-      status: "ok",
-      cached: false,
-      snapshot: {
-        bucket: { source: "browser_extension", remaining: 2860, limit: 4500 },
-      },
-    });
+    expect(post.statusCode).toBe(404);
 
-    const quota = await app.inject({ method: "GET", url: "/api/quota" });
-    expect(JSON.parse(quota.body)).toMatchObject({
-      status: "ok",
-      cached: true,
-      snapshot: { bucket: { source: "browser_extension", remaining: 2860 } },
-    });
-
-    const refresh = await app.inject({ method: "POST", url: "/api/quota/refresh" });
-    expect(JSON.parse(refresh.body)).toMatchObject({
-      status: "ok",
-      snapshot: { bucket: { remaining: 2860 } },
-    });
-    expect(fetcher.fetchQuota).not.toHaveBeenCalled();
-  });
-
-  it("allows ingest preflights only for the browser extension and workbuddy.cn origins", async () => {
-    const { app } = createTestApp();
-
-    const extensionPreflight = await app.inject({
-      method: "OPTIONS",
-      url: "/api/ingest/workbuddy",
-      headers: { origin: "chrome-extension://abcdefghijklmnop" },
-    });
-    expect(extensionPreflight.statusCode).toBe(204);
-    expect(extensionPreflight.headers["access-control-allow-origin"]).toBe(
-      "chrome-extension://abcdefghijklmnop",
-    );
-    expect(extensionPreflight.headers["access-control-allow-methods"]).toContain("POST");
-
-    const pagePreflight = await app.inject({
+    const preflight = await app.inject({
       method: "OPTIONS",
       url: "/api/ingest/workbuddy",
       headers: { origin: "https://www.workbuddy.cn" },
     });
-    expect(pagePreflight.statusCode).toBe(204);
-    expect(pagePreflight.headers["access-control-allow-origin"]).toBe(
-      "https://www.workbuddy.cn",
-    );
-
-    const hostilePreflight = await app.inject({
-      method: "OPTIONS",
-      url: "/api/ingest/workbuddy",
-      headers: { origin: "https://evil.example" },
-    });
-    expect(hostilePreflight.statusCode).toBe(403);
-
-    const hostilePost = await app.inject({
-      method: "POST",
-      url: "/api/ingest/workbuddy",
-      headers: { origin: "https://evil.example" },
-      payload: {},
-    });
-    expect(hostilePost.statusCode).toBe(403);
-    expect(JSON.parse(hostilePost.body)).toMatchObject({
-      status: "error",
-      snapshot: null,
-      error: { code: "FORBIDDEN_ORIGIN" },
-    });
-  });
-
-  it("rejects invalid ingest payloads without replacing the current snapshot", async () => {
-    const { app } = createTestApp({ cookie: null });
-
-    const bad = await app.inject({
-      method: "POST",
-      url: "/api/ingest/workbuddy",
-      payload: { summary: { error: "invalid_token" } },
-    });
-    expect(bad.statusCode).toBe(400);
-    expect(JSON.parse(bad.body)).toMatchObject({
-      status: "error",
-      snapshot: null,
-      error: { code: "WORKBUDDY_INGEST_INVALID" },
-    });
-
-    const quota = await app.inject({ method: "GET", url: "/api/quota" });
-    expect(JSON.parse(quota.body)).toMatchObject({
-      status: "not_configured",
-      snapshot: null,
-    });
+    expect(preflight.statusCode).toBe(404);
   });
 
   it("exposes Playwright login, QR screenshot, cancel and sync routes", async () => {

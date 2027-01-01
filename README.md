@@ -2,7 +2,7 @@
 
 个人 AI 账户额度聚合看板。当前接入 **腾讯 WorkBuddy**、**DeepSeek 开放平台**、**Trae CN**、**豆包工作**、**Qoder CN**、**Loomy（讯飞 Loomy）**、**蚂蚁数科 MaaS（Token Plan）**、**七牛云** 与 **火山方舟（Volcengine Ark）**：WorkBuddy 展示积分、可用批次与到期时间，DeepSeek 展示官方账户余额，Trae 展示积分、套餐与周期消耗，豆包工作展示可用点数、套餐 / 赠送构成与额度批次，Qoder CN 展示 Credits、套餐与资源包到期明细，Loomy 展示可用积分、近 7 天消耗、消耗构成与积分明细，蚂蚁数科 MaaS 展示 Token Plan for Agent 的可用 Credits、额度消耗与套餐包明细，七牛云展示财务中心资源包余量、有效期、当月用量与资源包明细，火山方舟默认通过抖音授权扫码登录展示模型开通状态与免费推理 / 数据权限资源包额度。
 
-> 本 README 描述**当前实际实现**：单进程 Fastify 服务、进程内快照缓存、原生前端看板，加上本机浏览器扩展 / Playwright 采集。
+> 本 README 描述**当前实际实现**：单进程 Fastify 服务、进程内快照缓存、原生前端看板，加上本机 Playwright 浏览器采集。
 > 早期目标设计草案见 [QuotaRadar 设计与架构](docs/QuotaRadar-%E8%AE%BE%E8%AE%A1%E4%B8%8E%E6%9E%B6%E6%9E%84.md)（PostgreSQL、独立 Worker、任务队列、SSE、登录鉴权、告警预测等），**尚未实现**，不能据此判断当前架构与能力。
 
 ## 当前实际架构
@@ -13,9 +13,6 @@
 用户本机
 ├─ 浏览器看板 web/（原生 HTML / CSS / JS，无需前端构建）
 │    └─ 每 60 秒轮询九个平台接口；当前平台标签存 localStorage
-├─ 浏览器扩展 extension/（MV3，在已登录页面 MAIN world 取数）
-│    └─ POST /api/ingest/workbuddy（仅上报额度，不上传 Cookie）
-│
 └─ 单进程 Node.js + Fastify（默认 127.0.0.1:3000，src/index.ts → src/app.ts）
      ├─ src/providers/registry.ts：9 个平台适配清单，驱动配置解析、运行时装配与路由注册
      ├─ src/app.ts：通用 HTTP 路由（额度 / 刷新 / 凭据 / Playwright）与静态资源白名单
@@ -34,7 +31,7 @@
 
 | 模块 | 取数方式 | 内存状态 | 新鲜度与降级 |
 | --- | --- | --- | --- |
-| `QuotaService` | 手动 Cookie 服务端请求，或扩展/Playwright 推送快照 | 一个优先快照槽位 + Cookie 结果缓存 | 优先快照覆盖 Cookie 查询；Cookie 缓存 TTL 为 `QUOTA_CACHE_TTL_SECONDS`；优先快照超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记 `stale: true`；失败时保留上次快照，401 清除 Cookie 缓存 |
+| `QuotaService` | 手动 Cookie 服务端请求，或 Playwright 推送快照 | 一个优先快照槽位 + Cookie 结果缓存 | 优先快照覆盖 Cookie 查询；Cookie 缓存 TTL 为 `QUOTA_CACHE_TTL_SECONDS`；优先快照超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记 `stale: true`；失败时保留上次快照，401 清除 Cookie 缓存 |
 | `DeepSeekService` | 官方 `GET /user/balance`（Bearer API Key） | 按 `QUOTA_CACHE_TTL_SECONDS`（默认 60 秒）缓存 | `force: true` 绕过缓存；失败保留旧快照并标记过期，401 清除缓存 |
 | `AntDigitalService` | 接收蚂蚁数科 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `maas.antdigital.com` 的 `userInfo`、`credit/plan/overview` 与 `credit/plan/packages` | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回，超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记过期；Cookie 无效或登录态过期（401/403/登录跳转）清除缓存并返回 `auth_required` |
 | `QiniuService` | 接收七牛云 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `portal.qiniu.com` 的资源包列表与当月用量接口 | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回并标记过期；Cookie 无效或登录态过期（401/403 / SSO 跳转）清除缓存并返回 `auth_required` |
@@ -46,24 +43,23 @@
 
 - 所有额度接口返回统一封装 `{ status, snapshot, stale, cached, checkedAt, error }`，`status` 为 `ok` / `not_configured` / `auth_required` / `error`；通用领域模型在 `src/core/types.ts`（`QuotaBucket`、`QuotaEnvelope`），各平台快照类型在 `src/providers/<id>/types.ts` 并由 `src/providers/types.ts` 汇总。
 - 通用架构与平台适配分离：`src/core/` 与 `src/browser/` 不感知具体平台；平台差异只通过 `src/providers/<id>/adapter.ts`（配置项、凭据校验、路由能力、运行时工厂）和 `src/providers/<id>/playwright.ts`（`BrowserProviderAdapter` 窄钩子）接入，`src/app.ts`、`src/config.ts`、`src/index.ts` 仅按平台清单驱动。
-- 数据来源由 `bucket.source` 标识：`playwright`、`browser_extension`、`web_session`（手动 Cookie）、`official_api`（DeepSeek）；`confidence` 表示原值/推算程度。
+- 数据来源由 `bucket.source` 标识：`playwright`、`web_session`（手动 Cookie）、`official_api`（DeepSeek）；`confidence` 表示原值/推算程度。
 - 每个 Service 用单个 `inFlight` Promise 合并并发请求；Playwright 的 `startLogin` / `syncNow` 同样串行去重。
-- 安全边界：Fastify 仅注册 `web/` 白名单静态资源路由并下发 CSP 与 `X-Content-Type-Options` 等响应头；`/api/` 与额度响应设置 `cache-control: no-store`；日志脱敏 Cookie、Authorization 与 Set-Cookie；`/api/ingest/workbuddy` 校验 `Origin` 并限制请求体大小。
+- 安全边界：Fastify 仅注册 `web/` 白名单静态资源路由并下发 CSP 与 `X-Content-Type-Options` 等响应头；`/api/` 与额度响应设置 `cache-control: no-store`；日志脱敏 Cookie、Authorization 与 Set-Cookie。
 - 主题：看板支持浅色、深色与跟随系统三种主题模式，顶栏「主题模式」菜单可随时切换并保存到浏览器 `localStorage`（`quota-radar:theme`）；默认跟随系统 `prefers-color-scheme`，系统主题变化时自动同步。`theme-init.js` 在样式加载前设置主题，避免深色主题下首屏闪白。在线/离线/同步等状态点使用主题无关色（`--status-*`），在浅色、深色与跟随系统主题下保持颜色一致。
 
 ## 接入方式
 
-WorkBuddy 的「套餐与用量」页面使用网页登录态访问未公开的计费接口，官方目前没有面向个人账户的额度查询 API。项目提供三种接入方式：
+WorkBuddy 的「套餐与用量」页面使用网页登录态访问未公开的计费接口，官方目前没有面向个人账户的额度查询 API。项目提供两种接入方式：
 
 | 方式 | 是否需要复制 Cookie | 说明 |
 | --- | --- | --- |
 | **Playwright 浏览器采集（推荐，可自动）** | 不需要 | 后端启动真实 Chrome，首次在页面显示二维码扫码登录；登录态保存在本机浏览器 Profile，之后按间隔自动采集，无需每次手动点击 |
-| 浏览器扩展 | 不需要 | 在你已登录的 WorkBuddy 标签页内取数，只把额度结果发送给本机；目前需要每次点击扩展同步 |
 | 手动 Cookie（备用） | 需要 | 服务端直接调用 WorkBuddy 接口；若运行环境与浏览器网络不一致，可能被 WorkBuddy 拒绝（401） |
 
-> 如果官方页面在浏览器里能正常打开，但服务端使用同一份 Cookie 仍返回 `401 invalid_token`，请使用 Playwright 或浏览器扩展方式。
+> 如果官方页面在浏览器里能正常打开，但服务端使用同一份 Cookie 仍返回 `401 invalid_token`，请使用 Playwright 浏览器采集方式。
 
-扩展只调用 WorkBuddy 网页本身使用的三个接口：
+Playwright 浏览器采集只调用 WorkBuddy 网页本身使用的三个接口：
 
 - `POST /billing/meter/get-user-resource-summary`
 - `POST /billing/meter/get-user-resource-free-packages`
@@ -201,7 +197,6 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - 查询 WorkBuddy 剩余积分、总额度、已用积分与使用进度
 - 按到期时间展示积分批次：赠送/免费积分、加量包
 - 最近到期提醒与剩余时间
-- 浏览器扩展一键同步：无需复制 Cookie，不上传 Cookie（Chrome / Edge / Firefox）
 - Playwright 后端浏览器采集：扫码登录一次后定时自动采集，支持“立即采集”与刷新额度
 - 采集数据过期提示、登录失效提示与重新扫码入口
 - DeepSeek 官方余额查询：总余额、充值余额、赠金余额、账户可用状态（官方 API Key，无需浏览器）
@@ -217,7 +212,7 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - 各凭据平台提供「清除凭据」按钮：后台清理已保存的 Key / Cookie、登录标记、浏览器会话与内存快照，接口返回 `not_configured`，页面立即回到登录/接入页，可粘贴新的凭据；Key 或 Cookie 无效时同样返回登录/接入页
 - 本地运行，默认监听 `127.0.0.1:3000`
 
-暂未实现：数据库、任务队列、独立 Worker 进程、SSE、登录鉴权、持久化历史、趋势预测、告警通知、多账户。成功快照只保存在进程内存中；服务重启后，Playwright 模式如果已有登录 Profile 与登录标记文件会自动启动同步，扩展模式需要重新点击一次同步。
+暂未实现：数据库、任务队列、独立 Worker 进程、SSE、登录鉴权、持久化历史、趋势预测、告警通知、多账户。成功快照只保存在进程内存中；服务重启后，Playwright 模式如果已有登录 Profile 与登录标记文件会自动启动同步。
 
 ## 快速开始
 
@@ -247,7 +242,7 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 
 火山方舟接入（默认抖音授权扫码 / Cookie 直连）：在左侧切换到 **火山方舟** 标签，点击「启动火山方舟扫码登录」，后端会打开控制台开通管理页并自动点击登录弹窗中的抖音授权图标，用抖音 App 扫描看板显示的二维码并在手机上确认；登录成功后自动采集模型开通状态、免费推理额度与资源包明细并定时更新，登录态保存在 `.secrets/ark-profile` 与 `.secrets/ark-playwright-cookies.json`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://console.volcengine.com/ark/region:cn-beijing/openManagement?LLM=%7B%7D&advancedActiveKey=model`，从任一 `console.volcengine.com` 请求的 Request Headers 复制包含 `csrfToken` 的完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/ark.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile、会话 Cookie 文件与缓存并重新登录或粘贴。
 
-### 方式一：Playwright 浏览器采集（自动定时）
+### Playwright 浏览器采集（自动定时）
 
 后端通过 `playwright-core` 驱动本机已安装的 Google Chrome（默认 `PLAYWRIGHT_CHANNEL=chrome`，可改为 `msedge` 或设置 `PLAYWRIGHT_EXECUTABLE_PATH`）。不需要下载 Playwright 自带浏览器，但运行后端的环境必须安装 Chrome / Edge。
 
@@ -272,32 +267,6 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 - 同步阶段使用较小视口（320×240）、禁用 GPU/软件光栅、扩展、后台网络、组件更新、同步、音频，限制渲染进程数并关闭磁盘/媒体缓存；同步上下文还会阻止 Service Worker 注册。
 - 实测单次采集约 2–3 秒（完整页面约 9 秒）；Chrome 进程组 PSS 峰值约 200–300MB（完整页面约 400MB+，随 Chrome 版本和系统浮动）。当前保留 Chrome 多进程模型，没有使用 `--single-process` 这类不稳定参数。
 - 登录扫码等待期间浏览器必须保持打开以完成微信登录轮询，此时内存高于采集阶段；登录成功或取消后立即关闭。
-- 如果希望完全不多开一个 Chrome，可使用浏览器扩展模式（复用已有浏览器标签页），代价是需要手动点击同步。
-
-### 方式二：浏览器扩展（手动点击同步）
-
-扩展是 Chromium / Firefox 通用版本（MV3，`api = browser ?? chrome`），支持 Chrome、Edge 与 Firefox 128+。
-
-#### Chrome / Edge
-
-1. 地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
-2. 打开右上角「开发者模式」。
-3. 点击「加载已解压的扩展程序」，选择项目中的 `extension/` 目录。
-
-#### Firefox
-
-1. 地址栏打开 `about:debugging#/runtime/this-firefox`。
-2. 点击「临时载入附加组件」，选择 `extension/manifest.json`。
-3. Firefox 的临时附加组件在浏览器重启后会失效，需要重新载入。若要长期使用，需要用 Mozilla 账号在 addons.mozilla.org 签名（可选 unlisted 自分发），或在 Firefox Developer Edition / ESR 中按企业策略允许未签名扩展；本项目目前未提供已签名安装包。
-4. 请保持 WorkBuddy 标签页为当前标签页再点击扩展图标（Firefox 通过 `activeTab` 授权访问当前页面）。
-
-#### 首次同步
-
-1. 在浏览器登录并打开 <https://www.workbuddy.cn/profile/plans-usage>，确认页面能看到「套餐与用量」。
-2. 保持该标签页为当前标签页，点击浏览器工具栏的 **QuotaRadar** 扩展图标。地址确认是 `http://127.0.0.1:3000`（如修改了端口请同步修改），点击「同步到 QuotaRadar」。
-3. 回到看板刷新页面即可看到额度；之后每次点击扩展同步，看板最多一分钟内自动更新。
-
-扩展请求额度接口时使用当前标签页的主世界上下文，Cookie 由浏览器自动携带；扩展只把三个接口的额度响应发送到本机 `/api/ingest/workbuddy`，不会读取或上传 Cookie。若扩展提示 WorkBuddy 返回 401，请先在 WorkBuddy 页面确认登录状态或重新登录。
 
 ### 生产模式
 
@@ -327,16 +296,6 @@ npm run start:prod
        ├─ 未登录：打开 WorkBuddy 登录页，元素截图微信二维码 → 看板展示 → 轮询直到扫码完成
        └─ 已登录：打开 profile/plans-usage，在页面上下文内请求 summary / free / paid
             └─ buildWorkBuddySnapshotFromIngest 归一化 → QuotaService 内存优先快照 → 看板展示
-```
-
-### WorkBuddy · 浏览器扩展模式（手动上报）
-
-```text
-浏览器已登录的 workbuddy.cn 页面
-  └─ 扩展在页面 MAIN world 内请求 summary / free / paid 三个接口
-       └─ 扩展 popup 把额度响应 POST 到 http://127.0.0.1:3000/api/ingest/workbuddy
-            └─ 服务端校验并归一化为统一额度快照，写入 QuotaService 内存优先快照
-                 └─ GET /api/quota 与看板展示
 ```
 
 ### DeepSeek（官方余额 API）
@@ -445,11 +404,10 @@ npm run start:prod
                  └─ normalizeArkSnapshot → acceptDirectSnapshot → GET /api/ark/quota 与看板展示
 ```
 
-- Playwright 与扩展上报共用同一个“优先快照”槽位：最近一次成功采集/上报的快照生效，并覆盖 Cookie 查询结果；只要存在优先快照，`GET /api/quota` 和 `POST /api/quota/refresh` 都不会再尝试服务端 Cookie 查询。
-- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS、七牛云与火山方舟的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
+- Playwright 采集使用统一的“优先快照”槽位：最近一次成功采集的快照生效，并覆盖 Cookie 查询结果；只要存在优先快照，`GET /api/quota` 和 `POST /api/quota/refresh` 都不会再尝试服务端 Cookie 查询。
+- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS、七牛云与火山方舟的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
 - 优先快照与各 Playwright 快照超过有效期未更新时（默认至少 10 分钟，且不短于 2.5 个 Playwright 采集周期），接口返回 `stale: true`，看板显示过期提示。
-- `POST /api/ingest/workbuddy` 仅接受 `https://www.workbuddy.cn`、`chrome-extension://` / `moz-extension://` / `safari-web-extension://` 来源或不带 `Origin` 的本机请求；其他网页来源会被 403 拒绝。
-- 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek、蚂蚁数科 MaaS、七牛云与火山方舟会在下次轮询时重新查询；扩展模式需要重新点击一次同步。
+- 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek、蚂蚁数科 MaaS、七牛云与火山方舟会在下次轮询时重新查询。
 - 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS、七牛云与火山方舟 Cookie 无效时返回 `auth_required`，Playwright 会话鉴权失败时状态变为 `expired` 并清空快照与登录标记，看板同样回到登录/接入页。
 
 ## 手动 Cookie（备用）
@@ -465,7 +423,7 @@ npm run start:prod
 Cookie: session=...; session_2=...; uid=...
 ```
 
-也可以省略 `Cookie:` 前缀，或把每对 `key=value` 写在一行。服务端每次查询都会重新读取该文件，更新后无需重启服务。不要填写账号密码。Cookie 无效或过期时，WorkBuddy 页面会回到接入/登录页；页面上的「清除凭据」会删除 Cookie 文件、Playwright 会话与内存缓存（包括扩展上报的优先快照）并返回接入页。保存新的 Cookie 时会先清理旧的 Playwright 登录态，避免旧会话覆盖新凭据。若设置了环境变量，在页面保存或清除后在当前进程内以页面操作为准（服务重启后恢复环境变量优先）。
+也可以省略 `Cookie:` 前缀，或把每对 `key=value` 写在一行。服务端每次查询都会重新读取该文件，更新后无需重启服务。不要填写账号密码。Cookie 无效或过期时，WorkBuddy 页面会回到接入/登录页；页面上的「清除凭据」会删除 Cookie 文件、Playwright 会话与内存缓存（包括浏览器采集的优先快照）并返回接入页。保存新的 Cookie 时会先清理旧的 Playwright 登录态，避免旧会话覆盖新凭据。若设置了环境变量，在页面保存或清除后在当前进程内以页面操作为准（服务重启后恢复环境变量优先）。
 
 Cookie 文件权限建议为 `600`：
 
@@ -481,13 +439,13 @@ chmod 600 .secrets/workbuddy.cookie
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | 监听地址；本地使用不要改成 `0.0.0.0` |
-| `PORT` | `3000` | 监听端口；若修改，扩展里的本机地址也要同步修改 |
+| `PORT` | `3000` | 监听端口 |
 | `LOG_LEVEL` | `info` | 日志级别；`silent` 可关闭日志 |
 | `WORKBUDDY_COOKIE_FILE` | `.secrets/workbuddy.cookie` | 手动 Cookie 文件路径 |
 | `WORKBUDDY_COOKIE` | 无 | 直接提供 Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
 | `DEEPSEEK_API_KEY_FILE` | `.secrets/deepseek.api_key` | DeepSeek API Key 文件路径（看板粘贴保存也写入这里） |
 | `DEEPSEEK_API_KEY` | 无 | 直接提供 DeepSeek API Key；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
-| `QUOTA_CACHE_TTL_SECONDS` | `60` | Cookie / DeepSeek 查询成功结果的缓存秒数（上报模式不受此项影响） |
+| `QUOTA_CACHE_TTL_SECONDS` | `60` | Cookie / DeepSeek 查询成功结果的缓存秒数（Playwright 优先快照不受此项影响） |
 | `WORKBUDDY_PROFILE_DIR` | `.secrets/workbuddy-profile` | Playwright 持久化 Chrome Profile 目录 |
 | `TRAE_PROFILE_DIR` | `.secrets/trae-profile` | Trae Playwright 持久化 Chrome Profile 目录 |
 | `QODER_PROFILE_DIR` | `.secrets/qoder-profile` | Qoder CN Playwright 持久化 Chrome Profile 目录 |
@@ -522,10 +480,10 @@ chmod 600 .secrets/workbuddy.cookie
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /healthz` | 健康检查 |
-| `GET /api/quota` | 读取当前额度封装；有优先快照时返回最近一次上报/采集的数据 |
+| `GET /api/quota` | 读取当前额度封装；有优先快照时返回最近一次浏览器采集的数据 |
 | `POST /api/quota/refresh` | Cookie 模式强制查询；有优先快照时返回当前快照 |
 | `POST /api/workbuddy/cookie` | 保存看板粘贴的 WorkBuddy Cookie 到 `.secrets/workbuddy.cookie`、清理旧 Playwright 会话与优先快照后立即查询，请求体 `{ "cookie": "..." }` |
-| `DELETE /api/workbuddy/cookie` | 清除 `.secrets/workbuddy.cookie`、运行时覆盖、内存快照（缓存与扩展/Playwright 优先快照）、登录标记与 WorkBuddy Playwright Profile，返回接入/登录页 |
+| `DELETE /api/workbuddy/cookie` | 清除 `.secrets/workbuddy.cookie`、运行时覆盖、内存快照（缓存与 Playwright 优先快照）、登录标记与 WorkBuddy Playwright Profile，返回接入/登录页 |
 | `GET /api/deepseek/quota` | DeepSeek 官方余额封装（API Key 查询，按 `QUOTA_CACHE_TTL_SECONDS` 缓存，默认 60 秒） |
 | `POST /api/deepseek/refresh` | 强制查询 DeepSeek 官方余额接口 |
 | `POST /api/deepseek/key` | 保存看板粘贴的 DeepSeek API Key 到 `.secrets/deepseek.api_key`、清空旧缓存并立即检测，请求体 `{ "apiKey": "sk-..." }`（也支持 `Authorization: Bearer` 形式）；连续无效时返回 `quota.status: "auth_required"` |
@@ -588,25 +546,11 @@ chmod 600 .secrets/workbuddy.cookie
 | `POST /api/doubao-work/cookie` | 保存看板粘贴的豆包工作 Cookie 到 `.secrets/doubao-work.cookie`，清空旧快照并清理旧 Playwright 会话后立即直连采集，请求体 `{ "cookie": "..." }` |
 | `DELETE /api/doubao-work/cookie` | 清除 `.secrets/doubao-work.cookie`、运行时覆盖、内存快照、登录标记与豆包工作自己的 Playwright Profile（不影响 Trae），返回接入/登录页 |
 | `POST /api/doubao-work/playwright/sync` | 立即用 Playwright 采集一次豆包工作点数与额度 |
-| `OPTIONS /api/ingest/workbuddy` | 扩展跨域预检 |
-| `POST /api/ingest/workbuddy` | 接收浏览器扩展上报的 WorkBuddy 额度响应 |
 | `GET /api/workbuddy/playwright/status` | Playwright 采集状态：登录/二维码/采集/上次同步/错误 |
 | `POST /api/workbuddy/playwright/login/start` | 启动或重启扫码登录，请求体可选 `{ "reset": true }`（清除旧 Profile 与登录标记） |
 | `POST /api/workbuddy/playwright/login/cancel` | 取消等待中的扫码登录并关闭浏览器 |
 | `GET /api/workbuddy/playwright/login/screenshot` | 当前登录页/微信二维码 PNG（无截图时 404） |
 | `POST /api/workbuddy/playwright/sync` | 立即用 Playwright 采集一次；返回统一额度封装 |
-
-`/api/ingest/workbuddy` 请求体：
-
-```json
-{
-  "summary": { "code": 0, "data": { "Packages": [] } },
-  "freePackages": { "code": 0, "data": { "Accounts": [] } },
-  "paidPackages": { "code": 0, "data": { "Accounts": [] } }
-}
-```
-
-`freePackages` / `paidPackages` 允许为 `null`，服务端会用 summary 汇总并给出“到期明细可能不完整”的提示；`summary` 必须为成功响应，否则返回 400 `WORKBUDDY_INGEST_INVALID`。
 
 `GET /api/quota` 返回统一状态封装：
 
@@ -622,7 +566,7 @@ chmod 600 .secrets/workbuddy.cookie
       "used": 1640,
       "remaining": 2860,
       "unit": "credits",
-      "source": "browser_extension",
+      "source": "playwright",
       "confidence": "exact"
     },
     "expiry": {
@@ -642,14 +586,14 @@ chmod 600 .secrets/workbuddy.cookie
 
 所有平台的额度接口都使用这个封装；`status` 可能为：
 
-- `ok`：有可用快照（Playwright、扩展上报、Cookie 查询或 DeepSeek 官方 API 查询成功）；
+- `ok`：有可用快照（Playwright、Cookie 查询或 DeepSeek 官方 API 查询成功）；
 - `not_configured`：该平台尚未配置凭据或尚未登录（如 `WORKBUDDY_NOT_CONFIGURED`、`DEEPSEEK_NOT_CONFIGURED`、`TRAE_NOT_CONFIGURED`、`QODER_NOT_CONFIGURED`、`DOUBAO_WORK_NOT_CONFIGURED`、`LOOMY_NOT_CONFIGURED`）；
 - `auth_required`：凭据过期或无权访问，对应缓存被清除（`WORKBUDDY_AUTH_REQUIRED`、`DEEPSEEK_AUTH_REQUIRED`、`TRAE_AUTH_REQUIRED`、`QODER_AUTH_REQUIRED`、`LOOMY_AUTH_REQUIRED`）；
 - `error`：网络、超时、上游格式或业务错误；若之前有成功结果，会带 `snapshot` 并令 `stale: true`。Playwright 登录失效时返回 `WORKBUDDY_PLAYWRIGHT_AUTH_REQUIRED` / `TRAE_AUTH_REQUIRED`，同样保留上次快照供看板显示，同时在对应面板提示重新扫码。
 
-错误码示例：`WORKBUDDY_*`（`NOT_CONFIGURED`、`AUTH_REQUIRED`、`COOKIE_READ_FAILED`、`NETWORK_ERROR`、`TIMEOUT`、`UPSTREAM_HTTP_ERROR`、`UPSTREAM_BUSINESS_ERROR`、`UPSTREAM_INVALID_RESPONSE`、`INGEST_INVALID`、`PLAYWRIGHT_NOT_LOGGED_IN`、`PLAYWRIGHT_LOGIN_PENDING`、`PLAYWRIGHT_AUTH_REQUIRED`、`PLAYWRIGHT_ERROR`）、`DEEPSEEK_*`（`NOT_CONFIGURED`、`KEY_READ_FAILED`、`AUTH_REQUIRED`、`NETWORK_ERROR`、`TIMEOUT`、`UPSTREAM_*`）、`TRAE_*`、`QODER_*`（`NOT_CONFIGURED`、`NOT_LOGGED_IN`、`LOGIN_PENDING`、`AUTH_REQUIRED`、`ERROR`、`UPSTREAM_*`、`NETWORK_ERROR`）、`DOUBAO_WORK_*`、`LOOMY_*`（`NOT_CONFIGURED`、`NOT_LOGGED_IN`、`LOGIN_PENDING`、`AUTH_REQUIRED`、`ERROR`、`UPSTREAM_*`、`NETWORK_ERROR`）、`FORBIDDEN_ORIGIN`、`INTERNAL_ERROR`，以及登录启动失败的 `PLAYWRIGHT_LOGIN_START_FAILED` / `TRAE_PLAYWRIGHT_LOGIN_START_FAILED` / `QODER_PLAYWRIGHT_LOGIN_START_FAILED` / `DOUBAO_WORK_PLAYWRIGHT_LOGIN_START_FAILED` / `LOOMY_PLAYWRIGHT_LOGIN_START_FAILED`。
+错误码示例：`WORKBUDDY_*`（`NOT_CONFIGURED`、`AUTH_REQUIRED`、`COOKIE_READ_FAILED`、`NETWORK_ERROR`、`TIMEOUT`、`UPSTREAM_HTTP_ERROR`、`UPSTREAM_BUSINESS_ERROR`、`UPSTREAM_INVALID_RESPONSE`、`PLAYWRIGHT_NOT_LOGGED_IN`、`PLAYWRIGHT_LOGIN_PENDING`、`PLAYWRIGHT_AUTH_REQUIRED`、`PLAYWRIGHT_ERROR`）、`DEEPSEEK_*`（`NOT_CONFIGURED`、`KEY_READ_FAILED`、`AUTH_REQUIRED`、`NETWORK_ERROR`、`TIMEOUT`、`UPSTREAM_*`）、`TRAE_*`、`QODER_*`（`NOT_CONFIGURED`、`NOT_LOGGED_IN`、`LOGIN_PENDING`、`AUTH_REQUIRED`、`ERROR`、`UPSTREAM_*`、`NETWORK_ERROR`）、`DOUBAO_WORK_*`、`LOOMY_*`（`NOT_CONFIGURED`、`NOT_LOGGED_IN`、`LOGIN_PENDING`、`AUTH_REQUIRED`、`ERROR`、`UPSTREAM_*`、`NETWORK_ERROR`）、`INTERNAL_ERROR`，以及登录启动失败的 `PLAYWRIGHT_LOGIN_START_FAILED` / `TRAE_PLAYWRIGHT_LOGIN_START_FAILED` / `QODER_PLAYWRIGHT_LOGIN_START_FAILED` / `DOUBAO_WORK_PLAYWRIGHT_LOGIN_START_FAILED` / `LOOMY_PLAYWRIGHT_LOGIN_START_FAILED`。
 
-成功快照的来源：WorkBuddy Playwright 模式 `bucket.source: "playwright"`、扩展上报 `"browser_extension"`、Cookie 模式 `"web_session"`；Trae 为 `provider: "trae"`、`bucket.source: "playwright"`、`bucket.category: "included_allowance"`，响应还包含 `planName`、`planExpiresAt`、`windowUsage` 与 `packs[]`；Qoder CN 为 `provider: "qoder"`、`bucket.source: "playwright"`、`bucket.category: "included_allowance"`、`bucket.unit: "credits"`，响应还包含 `planName`、`nextRefreshAt`、`planQuota`、`resourceQuota`、`dedicatedQuota` 与 `packs[]`；Loomy 为 `provider: "loomy"`、`bucket.key: "loomy:points"`、`bucket.unit: "积分"`、`bucket.source: "web_session" | "playwright"`、`bucket.category: "included_allowance"`，`bucket.remaining` 为长期积分与今日可用积分之和（`limit` / `used` 为 `null`），响应还包含 `account`（昵称 / 脱敏手机号）、`permanentPoints`、`dailyPoints`、`dailyResetAt`、`dailyCheckIn`、`usage`（`todayPoints`、`yesterdayPoints`、`weekTotal`、`average`、`changePercent`、`days[]`）、`consumption`（`byPurpose[]`、`recent[]`）与 `credits`（`total`、`recent[]`）；DeepSeek 为 `provider: "deepseek"`、`bucket.category: "cash_balance"`、`bucket.unit: "CNY" | "USD"`、`bucket.source: "official_api"`，响应还包含 `isAvailable`、`balances[]`（total/granted/toppedUp）与 `primaryCurrency`。
+成功快照的来源：WorkBuddy Playwright 模式 `bucket.source: "playwright"`、Cookie 模式 `"web_session"`；Trae 为 `provider: "trae"`、`bucket.source: "playwright"`、`bucket.category: "included_allowance"`，响应还包含 `planName`、`planExpiresAt`、`windowUsage` 与 `packs[]`；Qoder CN 为 `provider: "qoder"`、`bucket.source: "playwright"`、`bucket.category: "included_allowance"`、`bucket.unit: "credits"`，响应还包含 `planName`、`nextRefreshAt`、`planQuota`、`resourceQuota`、`dedicatedQuota` 与 `packs[]`；Loomy 为 `provider: "loomy"`、`bucket.key: "loomy:points"`、`bucket.unit: "积分"`、`bucket.source: "web_session" | "playwright"`、`bucket.category: "included_allowance"`，`bucket.remaining` 为长期积分与今日可用积分之和（`limit` / `used` 为 `null`），响应还包含 `account`（昵称 / 脱敏手机号）、`permanentPoints`、`dailyPoints`、`dailyResetAt`、`dailyCheckIn`、`usage`（`todayPoints`、`yesterdayPoints`、`weekTotal`、`average`、`changePercent`、`days[]`）、`consumption`（`byPurpose[]`、`recent[]`）与 `credits`（`total`、`recent[]`）；DeepSeek 为 `provider: "deepseek"`、`bucket.category: "cash_balance"`、`bucket.unit: "CNY" | "USD"`、`bucket.source: "official_api"`，响应还包含 `isAvailable`、`balances[]`（total/granted/toppedUp）与 `primaryCurrency`。
 
 ## 目录结构
 
@@ -684,10 +628,6 @@ src/
     antdigital/                    蚂蚁数科 MaaS：adapter / playwright / service / client / cookie / normalize / types
     qiniu/                         七牛云：adapter / playwright / service / client / cookie / normalize / types
     ark/                           火山方舟：adapter / playwright / service / client / cookie / normalize / types
-extension/
-  manifest.json                    Chromium / Firefox 通用 MV3 清单
-  popup.html / popup.css / popup.js 扩展弹窗与页面内取数
-  icons/                           扩展图标（16 / 48 / 128）
 web/
   index.html / styles.css / app.js / theme-init.js / favicon.svg
                                    本地看板与静态资源（无需前端构建）
@@ -701,7 +641,7 @@ docs/
 
 ## 已知限制
 
-- 依赖 WorkBuddy 网页未公开接口与字段名；若平台改版，可能出现 `UPSTREAM_INVALID_RESPONSE` / `UPSTREAM_BUSINESS_ERROR` 或扩展/Playwright 报错，需要更新映射。
+- 依赖 WorkBuddy 网页未公开接口与字段名；若平台改版，可能出现 `UPSTREAM_INVALID_RESPONSE` / `UPSTREAM_BUSINESS_ERROR` 或 Playwright 采集报错，需要更新映射。
 - DeepSeek 使用官方余额接口，只提供余额（总余额/充值/赠金）与 `is_available`，不提供累计消费、Token 用量或分模型明细；多币种时主卡片默认展示 CNY（否则取第一个币种），其他币种仅作附注。
 - Trae 个人版没有公开用量 API，使用 Playwright 在已登录用量页内采集（`Cloud-IDE-JWT` + Cookie），属于网页私有接口；登录二维码需用豆包 / 飞书 App 扫码，无法在本项目中改用微信扫码。
 - Trae 近 30 天消耗来自 `query_user_usage_window`；若 Trae 调整该接口参数或权限，卡片仍会显示权益接口中的积分/套餐数据，并给出用量窗口缺失提示。
@@ -711,30 +651,25 @@ docs/
 - 七牛云个人财务资源包与当月用量没有公开 API，使用 `portal.qiniu.com` 的网页私有接口（资源包列表与当月概览）；接口调整后可能出现 `QINIU_UPSTREAM_ERROR` / `QINIU_ERROR` 或字段缺失。资源包可能存在 `GB`、`万次` 等不同计量单位，看板主卡片只按一个主单位汇总，不会跨单位相加；当月用量与资源包实际状态请以七牛云控制台为准。无头模式只展示微信登录二维码，账号密码 / 短信验证码登录请设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口操作。
 - 火山方舟模型开通管理与免费额度没有公开 API，使用 `console.volcengine.com` 的网页私有接口 `ListModelActivations`（需要登录 Cookie 与 `X-Csrf-Token`）；接口调整后可能出现 `ARK_UPSTREAM_*` / `ARK_ERROR` 或字段缺失。卡片汇总的是模型免费推理额度与数据权限资源包，不包含付费后付费账单；各模型额度独立计算，最终以火山方舟控制台为准。自动点击登录弹窗中的抖音图标依赖当前页面类名 `.logo_6519b.Douyin`，若页面改版请设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口手动点击抖音授权登录。
 - 当前每个平台只支持单账户 / 单 API Key；WorkBuddy、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS、七牛云与火山方舟各自使用独立 Playwright Profile。
-- 成功快照只保存在内存，未持久化历史样本；服务重启后 Playwright 如有登录 Profile 会自动重新采集，扩展模式需要重新同步。
-- 优先快照超过有效期未更新会标记为过期；扩展模式需要再次点击扩展同步，Playwright 模式按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
+- 成功快照只保存在内存，未持久化历史样本；服务重启后 Playwright 如有登录 Profile 会自动重新采集。
+- 优先快照超过有效期未更新会标记为过期；可在看板点击「刷新额度」立即采集，Playwright 模式按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
 - Playwright 需要运行后端的环境安装 Chrome/Edge（`playwright-core` 不自带浏览器）；首次登录需要扫描二维码，二维码默认 8 分钟过期。
 - Playwright 登录态保存在 `.secrets/workbuddy-profile/`，同一时间只能有一个后端实例使用该 Profile；若同一 Profile 被其他 Chrome 进程占用会启动失败。
 - Playwright 采集需要临时启动 Chrome，即使做了轻量页面和内存参数优化，峰值内存仍由 Chrome 多进程基线决定（数百 MB 级）；扫码登录等待期间浏览器保持开启，占用更高。
-- WorkBuddy 可能对无头浏览器或自动化环境有风控限制；如扫码登录成功但采集仍返回 401，请尝试 `PLAYWRIGHT_HEADLESS=false`（需要显示环境）或改用浏览器扩展。
+- WorkBuddy 可能对无头浏览器或自动化环境有风控限制；如扫码登录成功但采集仍返回 401，请尝试 `PLAYWRIGHT_HEADLESS=false`（需要显示环境）。
 - 积分批次最多取前 100 条（`PageSize=100`），普通个人账户通常足够。
 - 页面中的到期时间按浏览器本地时区展示，服务端将 WorkBuddy 无时区时间视为北京时间（UTC+8）。
-- 浏览器扩展在 Chrome/Edge 中以 Load unpacked 加载、在 Firefox 中以临时附加组件加载，均未上架应用商店；Firefox 长期使用需要自行签名。
-- Firefox 需要 128 及以上版本（依赖 `scripting.executeScript` 的 `world: "MAIN"`）。若扩展弹窗提示找不到 WorkBuddy 页面，请把 WorkBuddy 标签页切到当前标签页后再点击扩展。
 
 ## 排错
 
 | 现象 | 处理 |
 | --- | --- |
 | 页面提示 `NetworkError` / 「无法连接 QuotaRadar 本地服务」 | 后端没有运行，或页面是通过静态文件预览打开的。在项目根目录保持 `npm run dev` 运行，并通过 `http://127.0.0.1:3000` 访问 |
-| 扩展提示「没有找到已打开的 WorkBuddy 页面」 | 先在浏览器打开并登录 `https://www.workbuddy.cn/profile/plans-usage`，再点击扩展图标 |
-| 扩展提示 WorkBuddy 返回 401 | 在 WorkBuddy 页面确认能看到「套餐与用量」；必要时退出后重新登录，再刷新页面同步 |
-| 扩展提示无法连接本机 QuotaRadar | 确认 `npm run dev` 正在运行，扩展里填写的地址与浏览器访问看板的地址一致；修改端口后需同步修改扩展设置 |
 | Playwright 面板提示无法启动浏览器 | 运行后端的环境未找到 Chrome/Edge。安装 Google Chrome，或设置 `PLAYWRIGHT_CHANNEL=msedge` / `PLAYWRIGHT_EXECUTABLE_PATH` 后重启服务 |
 | Playwright 面板一直显示「正在启动浏览器…」或登录后没有二维码截图 | 首次加载 WorkBuddy 登录页可能需要十几秒；若 30 秒后仍无二维码，点击「刷新二维码」。也可设置 `PLAYWRIGHT_HEADLESS=false` 直接在桌面窗口登录（需要显示环境） |
-| Playwright 扫码后提示需要重新登录 / 401 | WorkBuddy 会话或风控可能拒绝当前环境。先在浏览器确认该账号能打开「套餐与用量」；再尝试有头模式 `PLAYWRIGHT_HEADLESS=false`，仍不行则使用浏览器扩展 |
+| Playwright 扫码后提示需要重新登录 / 401 | WorkBuddy 会话或风控可能拒绝当前环境。先在浏览器确认该账号能打开「套餐与用量」；再尝试有头模式 `PLAYWRIGHT_HEADLESS=false` |
 | Playwright 提示浏览器 Profile 被占用 / 启动失败 | 同一 `.secrets/workbuddy-profile` 只能被一个后端实例使用，关闭其他运行 QuotaRadar 的进程或使用不同 `WORKBUDDY_PROFILE_DIR` |
-| 看板提示「Playwright 采集数据已过期」或「浏览器扩展数据已过期」 | Playwright：点击右上角「刷新额度」或面板「立即采集」；扩展：打开 WorkBuddy 页面点击扩展图标重新同步 |
+| 看板提示「Playwright 采集数据已过期」 | 点击右上角「刷新额度」或面板「立即采集」 |
 | DeepSeek 卡片提示「接入 DeepSeek 官方余额 API」 | 尚未配置 API Key：直接在 DeepSeek 接入页粘贴 `sk-...` 并点击「保存并检测」（也可以写入 `.secrets/deepseek.api_key` 或设置 `DEEPSEEK_API_KEY` 后点击「重新检测」） |
 | DeepSeek 卡片提示 API Key 无效或已失效 | 看板会自动回到接入页。在 `platform.deepseek.com` 确认 Key 有效且账户可用，重新粘贴新的 Key 并「保存并检测」；旧 Key 可先点「清除凭据」清掉 |
 | DeepSeek 卡片提示累计消费/用量看不到 | 官方余额 API 不提供这些数据，只能点击卡片底部的官方用量页面链接查看 `platform.deepseek.com/usage` |
@@ -763,7 +698,7 @@ docs/
 | 火山方舟登录页未显示抖音授权二维码 | 后端会自动点击「登录」并在「其他登录方式」中点击抖音图标跳转 `open.douyin.com` 授权页；若页面加载慢或改版，点击「刷新登录页」重试，或设置 `PLAYWRIGHT_HEADLESS=false` 在可见窗口手动点击抖音授权登录 |
 | 火山方舟粘贴 Cookie 提示缺少 `csrfToken` 或登录失效 / `ARK_AUTH_REQUIRED` | 请从已登录 `console.volcengine.com` 的 `ListModelActivations` 等接口 Request Headers 复制完整 `Cookie`（必须包含 `csrfToken`），不要复制 Response Headers；若登录态已过期，先重新抖音扫码登录或点「清除凭据」清理旧会话再粘贴 |
 | 火山方舟卡片提示接口错误或额度为 0 | 接口路径为 `/api/top/ark/cn-beijing/2024-01-01/ListModelActivations`，需要有效登录 Cookie 与匹配的 `X-Csrf-Token`；若账号未开通模型或没有免费额度会显示 0 并列出模型开通状态，可点击卡片底部链接到控制台核对 |
-| 手动 Cookie 提示「登录态无效或已失效」 | 确认 Cookie 来自返回 200 的 `get-user-resource-summary` 请求的 **Request Headers**，且包含 `session` / `session_2`；若浏览器页面正常但服务端仍返回 401，请改用 Playwright 或浏览器扩展 |
+| 手动 Cookie 提示「登录态无效或已失效」 | 确认 Cookie 来自返回 200 的 `get-user-resource-summary` 请求的 **Request Headers**，且包含 `session` / `session_2`；若浏览器页面正常但服务端仍返回 401，请改用 Playwright 浏览器采集 |
 | 手动 Cookie 提示「Cookie 中缺少登录会话」 | 复制到了统计/路由 Cookie，请按“手动 Cookie”步骤重新复制完整请求 Cookie |
 
 > 说明：WorkBuddy 在会话无效时会返回 401 `invalid_token`，并通过 `Set-Cookie: session=; ...; Path=/billing` 清空浏览器里的计费会话 Cookie。响应 Cookie 里的空值、1970 年过期项是清除指令，不是可用凭据。

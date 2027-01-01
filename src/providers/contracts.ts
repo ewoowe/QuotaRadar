@@ -1,4 +1,3 @@
-import type { FastifyInstance } from "fastify";
 import type { CredentialSourceLike } from "../core/credential-source.js";
 import type { QuotaEnvelope } from "../core/types.js";
 import type { PlaywrightController } from "../browser/types.js";
@@ -95,8 +94,4 @@ export interface ProviderManifest {
   clearCredentials?: { path: string };
   browser?: BrowserRouteSpec;
   createRuntime(context: ProviderBuildContext): ProviderRuntime;
-  registerExtraRoutes?: (
-    app: FastifyInstance,
-    runtime: ProviderRuntime,
-  ) => void;
 }

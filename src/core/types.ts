@@ -3,7 +3,6 @@ export type QuotaSource =
   | "oauth"
   | "local_agent"
   | "web_session"
-  | "browser_extension"
   | "playwright"
   | "manual"
   | "estimated";

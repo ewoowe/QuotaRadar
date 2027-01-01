@@ -59,7 +59,6 @@ const ESCAPE_MAP = {
 };
 
 const SOURCE_LABELS = {
-  browser_extension: "浏览器扩展",
   playwright: "Playwright 浏览器",
   web_session: "网页会话 · 手动 Cookie",
   official_api: "官方 API",
@@ -527,32 +526,11 @@ function renderSetupPanel() {
     <div class="state-head">
       <span class="state-icon" aria-hidden="true">${ICONS.key}</span>
       <div>
-        <h2 class="state-title">用浏览器扩展接入 WorkBuddy</h2>
-        <p class="state-desc">扩展会在你已登录的 WorkBuddy 页面内读取额度，只把额度结果发送到本机 QuotaRadar。无需复制 Cookie，也不会上传 Cookie。</p>
+        <h2 class="state-title">接入 WorkBuddy</h2>
+        <p class="state-desc">使用页面下方的 Playwright 浏览器采集扫码登录后自动读取额度，也可以粘贴 Cookie 手动接入。</p>
       </div>
     </div>
-    <ol class="steps">
-      <li class="step">
-        <span class="step-index">1</span>
-        <div class="step-body"><p>保持 QuotaRadar 正在运行（<span class="code-inline">npm run dev</span>），并在浏览器打开本页。</p></div>
-      </li>
-      <li class="step">
-        <span class="step-index">2</span>
-        <div class="step-body">
-          <p><strong>Chrome / Edge：</strong>地址栏打开 <span class="code-inline">chrome://extensions</span>（Edge 为 <span class="code-inline">edge://extensions</span>），开启「开发者模式」→「加载已解压的扩展程序」→ 选择项目中的 <span class="code-inline">extension/</span> 目录。</p>
-          <p><strong>Firefox：</strong>地址栏打开 <span class="code-inline">about:debugging#/runtime/this-firefox</span> →「临时载入附加组件」→ 选择 <span class="code-inline">extension/manifest.json</span>（重启 Firefox 后需重新载入）。</p>
-        </div>
-      </li>
-      <li class="step">
-        <span class="step-index">3</span>
-        <div class="step-body"><p>在浏览器登录并打开 <span class="code-inline">https://www.workbuddy.cn/profile/plans-usage</span>，确认页面能看到「套餐与用量」。</p></div>
-      </li>
-      <li class="step">
-        <span class="step-index">4</span>
-        <div class="step-body"><p>保持 WorkBuddy 标签页为当前标签页，点击浏览器工具栏的 <strong>QuotaRadar 扩展图标</strong> → 点击「同步到 QuotaRadar」。成功后回到本页点击下方按钮，或等待最多一分钟自动更新。</p></div>
-      </li>
-    </ol>
-    <p class="state-note">${ICONS.info}<span>扩展只申请 <span class="code-inline">workbuddy.cn</span> 与本机地址权限；Cookie 全部由浏览器在页面内使用，QuotaRadar 服务端只接收额度数据。也可以直接使用页面下方的 <strong>Playwright 浏览器采集</strong>：扫码登录一次后由后端自动采集，无需安装扩展。手动 Cookie 方式也支持：从返回 200 的 <span class="code-inline">get-user-resource-summary</span> 请求的 Request Headers 复制完整 Cookie，直接粘贴到下方输入框保存即可。</span></p>
+    <p class="state-note">${ICONS.info}<span><strong>推荐 Playwright 浏览器采集：</strong>点击页面下方「启动 Playwright 登录」，使用微信扫描二维码登录 WorkBuddy；登录成功后后端会自动采集并按间隔刷新，登录态仅保存在本机浏览器配置目录。<br><strong>手动 Cookie：</strong>从返回 200 的 <span class="code-inline">get-user-resource-summary</span> 请求的 Request Headers 复制完整 Cookie（必须包含 <span class="code-inline">session</span> 或 <span class="code-inline">session_2</span>），粘贴到下方输入框保存即可。</span></p>
     ${buildCookieForm(
       "workbuddy",
       "粘贴 www.workbuddy.cn 请求头里的完整 Cookie（可带 Cookie: 前缀，必须包含 session 或 session_2）",
@@ -571,27 +549,10 @@ function renderAuthPanel(message) {
       <span class="state-icon state-icon--warm" aria-hidden="true">${ICONS.shield}</span>
       <div>
         <h2 class="state-title">WorkBuddy 连接需要更新</h2>
-        <p class="state-desc">${escapeHtml(message || "WorkBuddy 登录态已失效或无法访问。")} 可以直接使用页面下方的 <strong>Playwright 浏览器采集</strong> 扫码登录并自动取数，或使用浏览器扩展在已登录页面内取数，无需复制 Cookie。</p>
+        <p class="state-desc">${escapeHtml(message || "WorkBuddy 登录态已失效或无法访问。")} 请在页面下方重新使用 <strong>Playwright 浏览器采集</strong> 扫码登录，或粘贴新的 Cookie。</p>
       </div>
     </div>
-    <ol class="steps">
-      <li class="step">
-        <span class="step-index">1</span>
-        <div class="step-body"><p>在浏览器登录并打开 <span class="code-inline">https://www.workbuddy.cn/profile/plans-usage</span>，确认页面能看到「套餐与用量」；如果看不到，请先退出后重新登录。</p></div>
-      </li>
-      <li class="step">
-        <span class="step-index">2</span>
-        <div class="step-body">
-          <p><strong>Chrome / Edge：</strong><span class="code-inline">chrome://extensions</span>（Edge 为 <span class="code-inline">edge://extensions</span>）→ 开启「开发者模式」→「加载已解压的扩展程序」→ 选择项目中的 <span class="code-inline">extension/</span> 目录。</p>
-          <p><strong>Firefox：</strong><span class="code-inline">about:debugging#/runtime/this-firefox</span> →「临时载入附加组件」→ 选择 <span class="code-inline">extension/manifest.json</span>。</p>
-        </div>
-      </li>
-      <li class="step">
-        <span class="step-index">3</span>
-        <div class="step-body"><p>保持 WorkBuddy 标签页为当前标签页，点击浏览器工具栏的 <strong>QuotaRadar 扩展图标</strong> → 「同步到 QuotaRadar」。成功后回到本页点击下方按钮，或等待最多一分钟自动更新。</p></div>
-      </li>
-    </ol>
-    <p class="state-note">${ICONS.info}<span>如果扩展也提示 WorkBuddy 返回 401，请先在 WorkBuddy 页面退出并重新登录。也可以从返回 200 的 <span class="code-inline">get-user-resource-summary</span> 请求的 Request Headers 复制完整 Cookie，直接粘贴到下方输入框保存并采集。</span></p>
+    <p class="state-note">${ICONS.info}<span>如果手动 Cookie 已过期，直接从返回 200 的 <span class="code-inline">get-user-resource-summary</span> 请求的 Request Headers 复制完整 Cookie，粘贴到下方输入框保存并采集；也可以使用页面下方的 Playwright 浏览器采集重新扫码登录。</span></p>
     ${buildCookieForm(
       "workbuddy",
       "粘贴 www.workbuddy.cn 请求头里的完整 Cookie（可带 Cookie: 前缀，必须包含 session 或 session_2）",
@@ -641,13 +602,11 @@ function updateWorkBuddyLastChecked() {
     case "ok": {
       const source = envelope.snapshot?.bucket?.source;
       const prefix =
-        source === "browser_extension"
-          ? "浏览器扩展"
-          : source === "playwright"
-            ? "Playwright"
-            : envelope.cached
-              ? "缓存"
-              : "已同步";
+        source === "playwright"
+          ? "Playwright"
+          : envelope.cached
+            ? "缓存"
+            : "已同步";
       elements.lastChecked.textContent = `${prefix} · ${formatDateTime(envelope.snapshot?.fetchedAt)}`;
       break;
     }
@@ -1045,10 +1004,10 @@ function render() {
         banners.push(
           renderBanner(
             "warning",
-            isPlaywright ? "Playwright 采集数据已过期" : "浏览器扩展数据已过期",
+            isPlaywright ? "Playwright 采集数据已过期" : "WorkBuddy 数据已过期",
             isPlaywright
               ? `请点击右上角「刷新额度」重新采集，或查看下方 Playwright 状态。下面展示的是 ${formatDateTime(snapshot.fetchedAt)} 的数据。`
-              : `请打开 WorkBuddy 页面并点击 QuotaRadar 扩展图标重新同步；下面展示的是 ${formatDateTime(snapshot.fetchedAt)} 的数据。`,
+              : `请点击右上角「刷新额度」重新采集；下面展示的是 ${formatDateTime(snapshot.fetchedAt)} 的数据。`,
           ),
         );
       }
@@ -8732,7 +8691,7 @@ async function clearWorkBuddyCookie() {
     state.workbuddyFormError = null;
     state.envelope = notConfiguredEnvelope(
       "WORKBUDDY_NOT_CONFIGURED",
-      "尚未配置 WorkBuddy 数据源，可以在下方粘贴 Cookie，或使用浏览器扩展 / Playwright 登录。",
+      "尚未配置 WorkBuddy 数据源，可以在下方粘贴 Cookie，或使用 Playwright 扫码登录。",
     );
     if (state.playwright) {
       state.playwright = {
@@ -8972,7 +8931,7 @@ function buildPlaywrightPanelHtml(status) {
     bodyHtml = `<div class="pw-state-layout">
       <div class="pw-state-info">
         <p class="pw-state-title">${needsRetry ? "Playwright 登录未完成" : "尚未登录 Playwright 浏览器"}</p>
-        <p class="pw-text">登录后由后端在真实浏览器页面内读取额度，登录态保存在本机浏览器配置目录，可按间隔自动采集；无需复制 Cookie，也无需安装浏览器扩展。${status.headless ? "" : "当前为有头模式，登录窗口会打开在运行服务的机器上。"}</p>
+        <p class="pw-text">登录后由后端在真实浏览器页面内读取额度，登录态保存在本机浏览器配置目录，可按间隔自动采集；无需复制 Cookie。${status.headless ? "" : "当前为有头模式，登录窗口会打开在运行服务的机器上。"}</p>
         ${errorText ? `<p class="pw-error">${escapeHtml(errorText)}</p>` : ""}
       </div>
       <div class="pw-actions">
@@ -9473,7 +9432,7 @@ document.addEventListener("keydown", (event) => {
 
 function shouldAutoRefresh() {
   // Do not keep hitting WorkBuddy with a rejected cookie every minute; the
-  // user can retry manually or push fresh data from the browser extension.
+  // user can retry manually or sign in again with Playwright.
   return state.envelope?.status !== "auth_required" && !state.workbuddyAction;
 }
 

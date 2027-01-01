@@ -15,8 +15,8 @@ function parseCode(value: unknown): number | null {
 
 /**
  * True for HTTP-200-style WorkBuddy billing envelopes: no `error` field and a
- * code of 0, 200 or no code at all. The extension only sends successful bodies,
- * but the server re-checks because the ingest endpoint is a trust boundary.
+ * code of 0, 200 or no code at all. Playwright only collects successful
+ * responses, but the snapshot builder re-checks before normalising them.
  */
 export function isSuccessfulApiBody(body: unknown): boolean {
   const record = asRecord(body);
@@ -39,7 +39,7 @@ export function extractSummaryData(body: unknown): RawRecord | null {
 /**
  * Account lists have appeared under a few different response envelopes
  * (`data.Accounts`, `data.Packages`, `data.Response.Data.Accounts`, ...).
- * Keep all known shapes in one place for both the HTTP client and ingestion.
+ * Keep all known shapes in one place for both the HTTP client and Playwright collection.
  */
 export function extractAccounts(body: unknown): RawRecord[] {
   if (Array.isArray(body)) {
