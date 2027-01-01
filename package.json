@@ -1,0 +1,29 @@
+{
+  "name": "quota-radar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Aggregate personal AI quota and credits into one dashboard.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --use-env-proxy --watch --import tsx src/index.ts",
+    "start": "node --use-env-proxy --import tsx src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start:prod": "node --use-env-proxy dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

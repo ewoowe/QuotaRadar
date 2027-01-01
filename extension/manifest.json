@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "QuotaRadar — WorkBuddy 额度同步",
+  "version": "0.1.0",
+  "description": "在已登录的 WorkBuddy 页面内读取额度，并把额度数据同步到本机 QuotaRadar。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "QuotaRadar 额度同步",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://www.workbuddy.cn/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "quota-radar@quota-radar.local",
+      "strict_min_version": "128.0"
+    }
+  }
+}
