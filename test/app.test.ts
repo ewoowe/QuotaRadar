@@ -29,6 +29,7 @@ import { QuotaService } from "../src/services/quota-service.js";
 import type { CookieSource } from "../src/providers/workbuddy/cookie.js";
 import type { DeepSeekApiKeySource } from "../src/providers/deepseek/api-key.js";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
+import type { AntDigitalPlaywrightController } from "../src/services/antdigital-playwright-collector.js";
 import type { QoderCookieSource } from "../src/providers/qoder/cookie.js";
 import type { DoubaoWorkCookieSource } from "../src/providers/doubao-work/cookie.js";
 import type { LoomyCookieSource } from "../src/providers/loomy/cookie.js";
@@ -63,6 +64,7 @@ function createTestApp(
     deepseek?: DeepSeekService;
     deepseekKeySource?: DeepSeekApiKeySource & { setApiKey?(value: string | null): void };
     antdigitalService?: AntDigitalService;
+    antdigitalPlaywright?: AntDigitalPlaywrightController;
     antdigitalCookieSource?: AntDigitalCookieSource & {
       setCredential?(value: string | null): void;
     };
@@ -103,6 +105,7 @@ function createTestApp(
     loomyProfileDir: "/tmp/quota-radar-test-loomy-profile",
     loomyCookieFile: "/tmp/quota-radar-test-loomy.cookie",
     loomyCookieEnv: undefined,
+    antdigitalProfileDir: "/tmp/quota-radar-test-antdigital-profile",
     antdigitalCookieFile: "/tmp/quota-radar-test-antdigital.cookie",
     antdigitalCookieEnv: undefined,
     playwrightHeadless: true,
@@ -136,6 +139,9 @@ function createTestApp(
     ...(options.deepseekKeySource ? { deepseekKeySource: options.deepseekKeySource } : {}),
     ...(options.antdigitalService
       ? { antdigitalService: options.antdigitalService }
+      : {}),
+    ...(options.antdigitalPlaywright
+      ? { antdigitalPlaywright: options.antdigitalPlaywright }
       : {}),
     ...(options.antdigitalCookieSource
       ? { antdigitalCookieSource: options.antdigitalCookieSource }
@@ -793,6 +799,164 @@ describe("QuotaRadar HTTP app", () => {
       snapshot: null,
       error: { code: "ANTDIGITAL_NOT_CONFIGURED" },
     });
+    await rm(cookieFile, { force: true });
+  });
+
+  it("serves Ant Digital MaaS Playwright login, screenshot and sync routes", async () => {
+    const status: AntDigitalPlaywrightStatus = {
+      loggedIn: false,
+      loginState: "idle",
+      loginActive: false,
+      syncing: false,
+      message: null,
+      error: null,
+      hasScreenshot: false,
+      screenshotVersion: null,
+      lastSyncAt: null,
+      lastError: null,
+      pollSeconds: 300,
+      headless: true,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const waitingStatus: AntDigitalPlaywrightStatus = {
+      ...status,
+      loginState: "waiting_login",
+      loginActive: true,
+      hasScreenshot: true,
+      screenshotVersion: 1,
+      message: "请使用支付宝扫描二维码登录蚂蚁数科 MaaS。",
+    };
+    const syncEnvelope = {
+      status: "not_configured" as const,
+      snapshot: null,
+      stale: false,
+      cached: false,
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      error: { code: "ANTDIGITAL_NOT_CONFIGURED", message: "尚未登录。" },
+    };
+    const controller: AntDigitalPlaywrightController = {
+      getStatus: vi.fn(() => status),
+      startLogin: vi.fn(async () => waitingStatus),
+      cancelLogin: vi.fn(async () => status),
+      getScreenshot: vi.fn(() => ({ buffer: Buffer.from([1, 2, 3, 4]), version: 1 })),
+      syncNow: vi.fn(async () => syncEnvelope),
+      startAutoSync: vi.fn(),
+      close: vi.fn(async () => undefined),
+      clearCredentials: vi.fn(async () => undefined),
+    };
+    const { app } = createTestApp({ antdigitalPlaywright: controller });
+
+    const statusResponse = await app.inject({
+      method: "GET",
+      url: "/api/antdigital/playwright/status",
+    });
+    expect(statusResponse.statusCode).toBe(200);
+    expect(statusResponse.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(statusResponse.body)).toMatchObject({
+      loggedIn: false,
+      loginState: "idle",
+    });
+
+    const startResponse = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/playwright/login/start",
+      payload: { reset: true },
+    });
+    expect(startResponse.statusCode).toBe(200);
+    expect(controller.startLogin).toHaveBeenCalledWith({ reset: true });
+    expect(JSON.parse(startResponse.body)).toMatchObject({
+      loginState: "waiting_login",
+      loginActive: true,
+      hasScreenshot: true,
+    });
+
+    const screenshotResponse = await app.inject({
+      method: "GET",
+      url: "/api/antdigital/playwright/login/screenshot",
+    });
+    expect(screenshotResponse.statusCode).toBe(200);
+    expect(screenshotResponse.headers["content-type"]).toBe("image/png");
+    expect(screenshotResponse.rawPayload).toEqual(Buffer.from([1, 2, 3, 4]));
+
+    const cancelResponse = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/playwright/login/cancel",
+    });
+    expect(cancelResponse.statusCode).toBe(200);
+    expect(controller.cancelLogin).toHaveBeenCalled();
+
+    const syncResponse = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/playwright/sync",
+    });
+    expect(syncResponse.statusCode).toBe(200);
+    expect(controller.syncNow).toHaveBeenCalled();
+    expect(JSON.parse(syncResponse.body)).toMatchObject({ status: "not_configured" });
+  });
+
+  it("clears Ant Digital Playwright credentials before saving a new cookie and on credential clear", async () => {
+    const { rm } = await import("node:fs/promises");
+    const cookieFile = "/tmp/quota-radar-test-antdigital.cookie";
+    await rm(cookieFile, { force: true });
+    let currentCookie: string | null = null;
+    const cookieSource = {
+      getCookie: vi.fn(async () => currentCookie),
+      describe: () => "test-antdigital-cookie",
+      setCredential: vi.fn((value: string | null) => {
+        currentCookie = value;
+      }),
+    };
+    const antdigitalService = new AntDigitalService({
+      cookieSource,
+      fetcher: { fetchQuota: vi.fn(async () => createAntDigitalRaw()) },
+      cacheTtlMs: 60_000,
+    });
+    const snapshot = normalizeAntDigitalSnapshot(createAntDigitalRaw(), new Date());
+    const controller: AntDigitalPlaywrightController = {
+      getStatus: vi.fn(() => ({
+        loggedIn: true,
+        loginState: "authenticated",
+        loginActive: false,
+      })),
+      startLogin: vi.fn(async () => ({
+        loggedIn: true,
+        loginState: "authenticated",
+        loginActive: false,
+      })),
+      cancelLogin: vi.fn(async () => ({
+        loggedIn: true,
+        loginState: "authenticated",
+        loginActive: false,
+      })),
+      getScreenshot: vi.fn(() => null),
+      syncNow: vi.fn(async () => antdigitalService.acceptDirectSnapshot(snapshot)),
+      startAutoSync: vi.fn(),
+      close: vi.fn(async () => undefined),
+      clearCredentials: vi.fn(async () => undefined),
+    };
+    const { app } = createTestApp({
+      antdigitalService,
+      antdigitalPlaywright: controller,
+      antdigitalCookieSource: cookieSource,
+    });
+
+    const saved = await app.inject({
+      method: "POST",
+      url: "/api/antdigital/cookie",
+      payload: { cookie: "session=renewed; alid=1" },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(JSON.parse(saved.body)).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "ok", snapshot: { provider: "antdigital" } },
+    });
+    expect(controller.clearCredentials).toHaveBeenCalledTimes(1);
+    expect(controller.syncNow).toHaveBeenCalledTimes(1);
+
+    const cleared = await app.inject({ method: "DELETE", url: "/api/antdigital/cookie" });
+    expect(cleared.statusCode).toBe(200);
+    expect(controller.clearCredentials).toHaveBeenCalledTimes(2);
     await rm(cookieFile, { force: true });
   });
 

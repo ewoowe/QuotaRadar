@@ -92,6 +92,10 @@ describe("normalizeAntDigitalSnapshot", () => {
       warnings: [],
     });
 
+    expect(
+      normalizeAntDigitalSnapshot(rawPayload(), FETCHED_AT, "playwright").bucket,
+    ).toMatchObject({ source: "playwright" });
+
     expect(snapshot.packages).toHaveLength(2);
     expect(snapshot.packages[0]).toMatchObject({
       id: "pkg-1",

@@ -21,6 +21,9 @@ describe("parseConfig", () => {
     expect(config.loomyProfileDir).toBe("/workspace/app/.secrets/loomy-profile");
     expect(config.loomyCookieFile).toBe("/workspace/app/.secrets/loomy.cookie");
     expect(config.loomyCookieEnv).toBeUndefined();
+    expect(config.antdigitalProfileDir).toBe(
+      "/workspace/app/.secrets/antdigital-profile",
+    );
     expect(config.antdigitalCookieFile).toBe(
       "/workspace/app/.secrets/antdigital.cookie",
     );
@@ -52,6 +55,7 @@ describe("parseConfig", () => {
         LOOMY_PROFILE_DIR: "profiles/loomy",
         LOOMY_COOKIE_FILE: "secrets/loomy.cookie",
         LOOMY_COOKIE: "loomy_web_session=env-test",
+        ANTDIGITAL_PROFILE_DIR: "profiles/antdigital",
         ANTDIGITAL_COOKIE_FILE: "secrets/antdigital.cookie",
         ANTDIGITAL_COOKIE: "session=env-test; alid=1",
         DEEPSEEK_API_KEY: "sk-env-test",
@@ -72,6 +76,7 @@ describe("parseConfig", () => {
     expect(config.loomyProfileDir).toBe("/workspace/app/profiles/loomy");
     expect(config.loomyCookieFile).toBe("/workspace/app/secrets/loomy.cookie");
     expect(config.loomyCookieEnv).toBe("loomy_web_session=env-test");
+    expect(config.antdigitalProfileDir).toBe("/workspace/app/profiles/antdigital");
     expect(config.antdigitalCookieFile).toBe("/workspace/app/secrets/antdigital.cookie");
     expect(config.antdigitalCookieEnv).toBe("session=env-test; alid=1");
     expect(config.playwrightHeadless).toBe(false);

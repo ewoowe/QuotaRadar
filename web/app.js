@@ -76,6 +76,8 @@ const CONFIDENCE_LABELS = {
   stale: "已过期",
 };
 
+const PLATFORM_STORAGE_KEY = "quota-radar:active-platform";
+
 const state = {
   envelope: null,
   loading: false,
@@ -122,8 +124,11 @@ const state = {
   antdigitalEnvelope: null,
   antdigitalLoading: false,
   antdigitalRequestError: null,
+  antdigitalStatus: null,
   antdigitalAction: null,
   antdigitalFormError: null,
+  antdigitalUnavailable: false,
+  antdigitalStatusRefreshing: false,
   workbuddyBusy: false,
   deepseekBusy: false,
   antdigitalBusy: false,
@@ -670,8 +675,16 @@ function updateDeepSeekLastChecked() {
 }
 
 function updateAntDigitalLastChecked() {
-  if (state.antdigitalBusy) {
+  if (state.antdigitalBusy || state.antdigitalAction === "login") {
     elements.lastChecked.textContent = "正在同步蚂蚁数科 Credits…";
+    return;
+  }
+  if (
+    state.antdigitalStatus?.loginActive === true ||
+    state.antdigitalStatus?.loginState === "waiting_login" ||
+    state.antdigitalStatus?.loginState === "starting"
+  ) {
+    elements.lastChecked.textContent = "等待支付宝扫码登录蚂蚁数科 MaaS";
     return;
   }
 
@@ -979,7 +992,6 @@ function render() {
   updateLastChecked();
 }
 
-const PLATFORM_STORAGE_KEY = "quota-radar:active-platform";
 const htmlCache = new WeakMap();
 
 function setHtmlIfChanged(element, html) {
@@ -1259,12 +1271,40 @@ function updatePlatformTabStatus() {
   }
   setSingleStatusClass(elements.tabStatusLoomy, loomyTarget);
 
-  setPlatformStatusDot(
-    elements.tabStatusAntdigital,
-    state.antdigitalEnvelope,
-    state.antdigitalBusy || Boolean(state.antdigitalAction),
-    state.antdigitalRequestError,
-  );
+  const antdigitalStatus = state.antdigitalStatus;
+  const antdigitalLoginActive =
+    antdigitalStatus?.loginActive === true ||
+    antdigitalStatus?.loginState === "starting" ||
+    antdigitalStatus?.loginState === "waiting_login";
+  let antdigitalTarget = "";
+  if (
+    state.antdigitalBusy ||
+    state.antdigitalAction === "sync" ||
+    state.antdigitalAction === "login" ||
+    antdigitalLoginActive
+  ) {
+    antdigitalTarget = "is-syncing";
+  } else if (state.antdigitalRequestError) {
+    antdigitalTarget = "is-error";
+  } else if (state.antdigitalEnvelope) {
+    if (state.antdigitalEnvelope.status === "ok" && !state.antdigitalEnvelope.stale) {
+      const statusExpired =
+        antdigitalStatus &&
+        antdigitalStatus.loggedIn !== true &&
+        (antdigitalStatus.loginState === "expired" ||
+          Boolean(antdigitalStatus.error) ||
+          Boolean(antdigitalStatus.lastError));
+      antdigitalTarget = statusExpired ? "is-warn" : "is-ok";
+    } else if (
+      state.antdigitalEnvelope.status === "ok" ||
+      state.antdigitalEnvelope.status === "not_configured"
+    ) {
+      antdigitalTarget = "is-warn";
+    } else {
+      antdigitalTarget = "is-error";
+    }
+  }
+  setSingleStatusClass(elements.tabStatusAntdigital, antdigitalTarget);
 }
 
 function applyPlatformUi() {
@@ -1875,10 +1915,10 @@ function renderAntDigitalSetupPanel(message, tone = "setup") {
     : "state-icon antdigital-state-icon";
   const title = isAuth ? "蚂蚁数科 MaaS 登录需要更新" : "接入蚂蚁数科 MaaS（Token Plan）";
   const description = isAuth
-    ? `${escapeHtml(message || "蚂蚁数科 MaaS 登录态无效或已过期。")} 请重新登录官方控制台，复制新的 Cookie 请求头后粘贴到下方。`
-    : `${escapeHtml(message || "尚未配置蚂蚁数科 MaaS 登录 Cookie。")} 蚂蚁数科 MaaS 的 Token Plan for Agent 用量页没有公开的额度 API，QuotaRadar 通过网页登录 Cookie 直连读取 Credits 余额、月度消耗与套餐包明细。`;
+    ? `${escapeHtml(message || "蚂蚁数科 MaaS 登录态无效或已过期。")} 请重新扫码登录，或复制新的 Cookie 请求头粘贴到下方。`
+    : `${escapeHtml(message || "尚未登录蚂蚁数科 MaaS。")} 蚂蚁数科 MaaS 的 Token Plan for Agent 页面没有公开的额度 API，QuotaRadar 支持支付宝扫码登录（后端 Playwright 持久化会话）或粘贴网页 Cookie 直连读取 Credits 余额、月度消耗与套餐包明细。`;
 
-  return `<section class="panel state-panel antdigital-setup-panel" aria-label="配置蚂蚁数科 MaaS 登录 Cookie">
+  return `<section class="panel state-panel antdigital-setup-panel" aria-label="配置蚂蚁数科 MaaS 登录">
     <div class="state-head">
       <span class="${iconClass}" aria-hidden="true">${icon}</span>
       <div>
@@ -1889,26 +1929,158 @@ function renderAntDigitalSetupPanel(message, tone = "setup") {
     <ol class="steps">
       <li class="step">
         <span class="step-index">1</span>
-        <div class="step-body"><p>在浏览器打开并登录 <a class="code-inline ds-inline-link" href="${ANTDIGITAL_USAGE_URL}" target="_blank" rel="noopener noreferrer">maas.antdigital.com/console/token-plan-agent</a>（数字科技统一登录，支持支付宝扫码 / 账密 / 手机号），确认页面能看到 Token Plan for Agent 套餐与 Credits 用量。</p></div>
+        <div class="step-body"><p>点击下方「启动蚂蚁数科扫码登录」，后台会打开 <a class="code-inline ds-inline-link" href="${ANTDIGITAL_USAGE_URL}" target="_blank" rel="noopener noreferrer">maas.antdigital.com/console/token-plan-agent</a> 并跳转到数字科技统一登录页。</p></div>
       </li>
       <li class="step">
         <span class="step-index">2</span>
-        <div class="step-body"><p>打开浏览器开发者工具 <strong>Network</strong>，刷新页面，选择任一发往 <span class="code-inline">maas.antdigital.com</span> 的接口请求（如 <span class="code-inline">/onexapi/common/spi/userInfo</span> 或 <span class="code-inline">/api/v1/tenants/.../credit/plan/overview</span>），从 Request Headers 复制完整的 <strong>Cookie</strong> 请求头。</p></div>
+        <div class="step-body"><p>登录页默认提供<strong>支付宝快捷扫码登录</strong>：用支付宝 App 扫描看板中显示的二维码并在手机上确认；无头模式只显示扫码二维码，如需切换账密 / 手机号登录，请设置 <span class="code-inline">PLAYWRIGHT_HEADLESS=false</span> 打开可见浏览器窗口操作。</p></div>
       </li>
       <li class="step">
         <span class="step-index">3</span>
-        <div class="step-body"><p>粘贴到下方输入框并点击「保存并采集」，后端会写入 <span class="code-inline">.secrets/antdigital.cookie</span>（权限 600）并立即查询额度；Cookie 无效或过期时会自动回到本页，点击「清除凭据」可删除本机 Cookie 并返回登录页重新粘贴。</p></div>
+        <div class="step-body"><p>登录成功后自动采集 Credits 余额、月度消耗与套餐包明细，并按间隔自动更新；登录态保存在本机 <span class="code-inline">.secrets/antdigital-profile</span>，之后也可以点击「立即采集」。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">4</span>
+        <div class="step-body"><p>备用 Cookie 直连：在自己的浏览器登录后，打开开发者工具 <strong>Network</strong>，从任一发往 <span class="code-inline">maas.antdigital.com</span> 的接口请求（如 <span class="code-inline">/onexapi/common/spi/userInfo</span> 或 <span class="code-inline">/api/v1/tenants/.../credit/plan/overview</span>）的 Request Headers 复制完整 <strong>Cookie</strong>，粘贴到下方输入框点击「保存并采集」。Cookie 无效或过期时会返回本页，点击「清除凭据」可删除本机 Cookie 与浏览器会话后重新登录或粘贴。</p></div>
       </li>
     </ol>
     ${buildCookieForm(
       "antdigital",
       "粘贴 maas.antdigital.com 请求头里的完整 Cookie（可带 Cookie: 前缀，或每行一对 key=value）",
-      "保存后立即调用蚂蚁数科 MaaS 的 userInfo、credit/plan/overview 与 credit/plan/packages 接口采集一次；Cookie 无效时会返回本页，重新粘贴即可。若设置了环境变量 ANTDIGITAL_COOKIE，在页面保存或清除后以页面操作为准（服务重启后恢复环境变量优先）。",
+      "保存后后端会先清理旧 Playwright 会话，再写入 .secrets/antdigital.cookie（权限 600）并立即调用 userInfo、credit/plan/overview 与 credit/plan/packages 接口采集一次；Cookie 无效时会回到本页。若设置了环境变量 ANTDIGITAL_COOKIE，在页面保存或清除后以页面操作为准（服务重启后恢复环境变量优先）。",
       state.antdigitalFormError,
     )}
-    <p class="state-note">${ICONS.info}<span>Cookie 等同于登录态，只保存在本机 <span class="code-inline">.secrets/antdigital.cookie</span>，不会写入页面或日志，也请勿提交到 Git。蚂蚁数科 MaaS 额度接口属于网页私有接口，非官方公开 API，请仅在本机个人账户使用；套餐与用量以 <a class="ds-inline-link" href="${ANTDIGITAL_USAGE_URL}" target="_blank" rel="noopener noreferrer">蚂蚁数科 MaaS 官方 Token Plan 页面</a> 为准。</span></p>
+    <p class="state-note">${ICONS.info}<span>登录态只保存在本机 <span class="code-inline">.secrets/antdigital-profile</span> 或 <span class="code-inline">.secrets/antdigital.cookie</span>，不会上传 Cookie。蚂蚁数科 MaaS 额度接口属于网页私有接口，非官方公开 API，请仅在本机个人账户使用；套餐与用量以 <a class="ds-inline-link" href="${ANTDIGITAL_USAGE_URL}" target="_blank" rel="noopener noreferrer">蚂蚁数科 MaaS 官方 Token Plan 页面</a> 为准。</span></p>
     <div class="state-actions">
-      <button class="btn btn-primary btn-sm" type="button" data-action="antdigital-refresh"${state.antdigitalAction ? " disabled" : ""}>${ICONS.refresh}<span>重新检测</span></button>
+      <button class="btn btn-primary btn-sm" type="button" data-action="antdigital-login"${state.antdigitalAction ? " disabled" : ""}>${ICONS.refresh}<span>${isAuth ? "重新扫码登录" : "启动蚂蚁数科扫码登录"}</span></button>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="antdigital-refresh"${state.antdigitalAction ? " disabled" : ""}>${ICONS.refresh}<span>重新检测</span></button>
+    </div>
+  </section>`;
+}
+
+function buildAntDigitalWaitingBody(status) {
+  const starting =
+    state.antdigitalAction === "login" || status.loginState === "starting";
+  const hasShot =
+    status.hasScreenshot === true &&
+    status.screenshotVersion !== null &&
+    status.screenshotVersion !== undefined;
+
+  if (starting && !hasShot) {
+    return `<div class="pw-loading-block">
+      <span class="pw-spinner pw-spinner--lg" aria-hidden="true"></span>
+      <div>
+        <strong>正在启动浏览器并加载蚂蚁数科 MaaS 登录页…</strong>
+        <p>首次加载登录页并生成支付宝二维码可能需要十几秒，请稍候。</p>
+      </div>
+    </div>`;
+  }
+
+  const disabledAttr = state.antdigitalAction ? " disabled" : "";
+  const message =
+    status.message || "请在登录页使用支付宝扫描二维码完成登录。";
+  const shotBlock = hasShot
+    ? `<div class="pw-qr-card">
+        <img class="pw-qr-image antdigital-qr-image" src="/api/antdigital/playwright/login/screenshot?v=${encodeURIComponent(String(status.screenshotVersion))}" alt="蚂蚁数科 MaaS 支付宝登录二维码" width="270" height="270" />
+        <span class="pw-qr-caption">${status.headless ? "支付宝扫码登录二维码" : "登录页截图 · 有头模式请直接在浏览器窗口登录"}</span>
+      </div>`
+    : "";
+
+  return `<div class="pw-qr-layout${hasShot ? "" : " pw-qr-layout--empty"}">
+    ${shotBlock}
+    <div class="pw-qr-info">
+      <h3 class="pw-subtitle">${starting ? "正在准备登录二维码…" : "使用支付宝扫码登录蚂蚁数科 MaaS"}</h3>
+      <p class="pw-text">${escapeHtml(message)}</p>
+      <ul class="pw-tips">
+        <li>打开支付宝 App 扫描二维码，并在手机上确认登录；登录成功后会自动跳回蚂蚁数科 MaaS 控制台</li>
+        <li>无头模式只展示扫码二维码；如二维码无法扫描、需要切换账密 / 手机号登录，请设置 <span class="code-inline">PLAYWRIGHT_HEADLESS=false</span> 打开可见浏览器窗口，或点击「刷新登录页」重新加载</li>
+        <li>登录成功后会自动采集 Credits 余额、月度消耗与套餐包明细并刷新看板；登录态保存在本机浏览器配置目录</li>
+      </ul>
+      <div class="pw-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-action="antdigital-refresh-qr"${disabledAttr}>刷新登录页</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="antdigital-cancel-login"${disabledAttr}>取消登录</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function buildAntDigitalActionPanel(status) {
+  if (!status) {
+    return "";
+  }
+  const loggedIn = status.loggedIn === true;
+
+  if (!loggedIn) {
+    const hasError =
+      status.error ||
+      status.lastError ||
+      status.loginState === "error" ||
+      status.loginState === "expired";
+    if (!hasError) {
+      return "";
+    }
+    const errorText =
+      status.error || status.lastError || "蚂蚁数科 MaaS 登录态已失效，请重新登录。";
+    return `<section class="panel pw-panel trae-pw-panel trae-action-panel" aria-label="蚂蚁数科 MaaS 登录状态">
+      <div class="pw-head">
+        <div class="pw-id">
+          <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+          <div>
+            <div class="pw-title-row"><h2 class="pw-title">蚂蚁数科浏览器采集</h2>${pwBadge("warn", "需要登录")}</div>
+            <p class="pw-desc">登录态已失效或需要更新，重新扫码登录或粘贴新的 Cookie 后会自动采集最新 Credits 用量。</p>
+          </div>
+        </div>
+      </div>
+      <div class="pw-state-layout">
+        <div class="pw-state-info">
+          <p class="pw-state-title">等待重新登录</p>
+          <p class="pw-error">${escapeHtml(errorText)}</p>
+        </div>
+        <div class="pw-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-action="antdigital-login"${state.antdigitalAction ? " disabled" : ""}>重新扫码登录</button>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  const pollSeconds = Number.isFinite(status.pollSeconds) ? status.pollSeconds : 0;
+  const pollLabel = pollSeconds > 0 ? `每 ${pollSeconds} 秒自动采集` : "自动采集已关闭";
+  const busy =
+    state.antdigitalAction !== null || status.syncing === true || state.antdigitalLoading;
+  const errorText = status.lastError || status.error || "";
+  const lastSyncText = status.lastSyncAt
+    ? `上次采集：${formatDateTime(status.lastSyncAt)}`
+    : "尚未记录采集时间";
+
+  return `<section class="panel pw-panel trae-pw-panel trae-action-panel" aria-label="蚂蚁数科浏览器采集状态">
+    <div class="pw-head">
+      <div class="pw-id">
+        <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+        <div>
+          <div class="pw-title-row">
+            <h2 class="pw-title">蚂蚁数科浏览器采集</h2>
+            ${pwBadge(status.lastError ? "warn" : "ok", status.lastError ? "已登录 · 采集异常" : busy ? "正在采集" : "已登录")}
+          </div>
+          <p class="pw-desc">登录态保存在本机 <span class="code-inline">.secrets/antdigital-profile</span>（${status.headless ? "无头模式" : "有头模式"}）或 <span class="code-inline">.secrets/antdigital.cookie</span>，不会上传 Cookie。</p>
+        </div>
+      </div>
+      <span class="pw-poll">${escapeHtml(pollLabel)} · ${status.headless ? "无头模式" : "有头模式"}</span>
+    </div>
+    <div class="pw-state-layout">
+      <div class="pw-state-info">
+        <p class="pw-state-title">已登录蚂蚁数科 MaaS</p>
+        <p class="pw-text">${escapeHtml(lastSyncText)} · ${
+          pollSeconds > 0
+            ? `后台每 ${pollSeconds} 秒自动采集一次`
+            : "自动采集已关闭，可点击「立即采集」手动获取"
+        }。</p>
+        ${errorText ? `<p class="pw-error">${escapeHtml(errorText)}</p>` : ""}
+      </div>
+      <div class="pw-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-action="antdigital-sync"${busy ? " disabled" : ""}>${ICONS.refresh}<span>${busy ? "采集中…" : "立即采集"}</span></button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="antdigital-relogin"${state.antdigitalAction ? " disabled" : ""}>重新登录</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="antdigital-clear-cookie"${state.antdigitalAction ? " disabled" : ""}>清除凭据</button>
+      </div>
     </div>
   </section>`;
 }
@@ -2028,7 +2200,7 @@ function renderAntDigitalCard(snapshot, stale) {
   const confidenceLabel = CONFIDENCE_LABELS[bucket.confidence] ?? "接口原值";
 
   const badges = [
-    `<span class="badge badge--blue">${escapeHtml(SOURCE_LABELS.web_session ?? "网页会话")}</span>`,
+    `<span class="badge badge--blue">${escapeHtml(SOURCE_LABELS[bucket.source] ?? "网页会话")}</span>`,
     `<span class="badge ${bucket.confidence === "exact" ? "badge--violet" : "badge--neutral"}">${escapeHtml(confidenceLabel)}</span>`,
   ];
   if (stale) {
@@ -2145,7 +2317,44 @@ function renderAntDigital() {
   }
 
   const envelope = state.antdigitalEnvelope;
+  const status = state.antdigitalStatus;
   const banners = [];
+
+  const loginWaiting = Boolean(
+    status &&
+      (status.loginActive === true ||
+        status.loginState === "starting" ||
+        status.loginState === "waiting_login"),
+  );
+  if (loginWaiting) {
+    setHtmlIfChanged(
+      root,
+      `<section class="panel pw-panel antdigital-pw-panel" aria-label="蚂蚁数科 MaaS 扫码登录">
+        <div class="pw-head">
+          <div class="pw-id">
+            <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+            <div>
+              <div class="pw-title-row">
+                <h2 class="pw-title">蚂蚁数科 MaaS 扫码登录</h2>
+                ${pwBadge("info", status.loginState === "starting" ? "正在启动" : "等待扫码")}
+              </div>
+              <p class="pw-desc">正在使用后端 Playwright 加载 <span class="code-inline">maas.antdigital.com/console/token-plan-agent</span>，登录态只会保存在本机 <span class="code-inline">.secrets/antdigital-profile</span>。</p>
+            </div>
+          </div>
+          <span class="pw-poll">${status.headless ? "无头模式" : "有头模式"}</span>
+        </div>
+        ${buildAntDigitalWaitingBody(status)}
+      </section>`,
+    );
+    return;
+  }
+
+  const actionPanelHtml = () => buildAntDigitalActionPanel(status);
+  const credentialBarHtml = renderCredentialActions(
+    "antdigital-clear-cookie",
+    "已保存本机蚂蚁数科 MaaS 凭据（Cookie 或浏览器会话）。清除后会删除 Cookie 文件、浏览器 Profile 与缓存并返回登录/接入页。",
+    Boolean(state.antdigitalAction),
+  );
 
   if (!envelope) {
     if (state.antdigitalRequestError) {
@@ -2154,7 +2363,7 @@ function renderAntDigital() {
       );
       setHtmlIfChanged(
         root,
-        `<div class="banners">${banners.join("")}</div>${renderAntDigitalErrorPanel(state.antdigitalRequestError)}`,
+        `<div class="banners">${banners.join("")}</div>${renderAntDigitalErrorPanel(state.antdigitalRequestError)}${actionPanelHtml() || credentialBarHtml}`,
       );
     } else {
       setHtmlIfChanged(
@@ -2173,11 +2382,6 @@ function renderAntDigital() {
     envelope.snapshot && envelope.snapshot.provider === "antdigital"
       ? envelope.snapshot
       : null;
-  const credentialBarHtml = renderCredentialActions(
-    "antdigital-clear-cookie",
-    "已保存本机蚂蚁数科 MaaS Cookie。清除后会删除 Cookie 文件并返回登录/接入页，可粘贴新的 Cookie。",
-    Boolean(state.antdigitalAction),
-  );
 
   if (state.antdigitalRequestError) {
     banners.push(
@@ -2194,6 +2398,12 @@ function renderAntDigital() {
   let bodyHtml = "";
   if (envelope.status === "ok" && snapshot) {
     const stale = Boolean(envelope.stale);
+    const statusInvalid =
+      status &&
+      status.loggedIn !== true &&
+      (status.loginState === "expired" ||
+        Boolean(status.error) ||
+        Boolean(status.lastError));
     if (stale) {
       banners.push(
         renderBanner(
@@ -2203,11 +2413,53 @@ function renderAntDigital() {
         ),
       );
     }
-    bodyHtml = renderAntDigitalCard(snapshot, stale) + credentialBarHtml;
+    if (statusInvalid) {
+      banners.push(
+        renderBanner(
+          "warning",
+          "蚂蚁数科 MaaS 登录态需要更新",
+          `${status.error || status.lastError || "登录态已失效或过期。"} 请重新扫码登录，或粘贴新的 Cookie。`,
+        ),
+      );
+    }
+    bodyHtml =
+      renderAntDigitalCard(snapshot, stale) +
+      (statusInvalid
+        ? renderAntDigitalSetupPanel(
+            status.error || status.lastError || "登录态已失效或过期。",
+            "auth",
+          ) + actionPanelHtml()
+        : actionPanelHtml() || credentialBarHtml);
   } else if (envelope.status === "not_configured") {
-    bodyHtml = renderAntDigitalSetupPanel(errorMessage, "setup");
+    if (status && status.loggedIn === true) {
+      bodyHtml = `<section class="panel state-panel antdigital-setup-panel" aria-label="蚂蚁数科 MaaS 已登录">
+        <div class="state-head">
+          <span class="state-icon antdigital-state-icon" aria-hidden="true">${ICONS.monitor}</span>
+          <div>
+            <h2 class="state-title">已登录蚂蚁数科 MaaS</h2>
+            <p class="state-desc">${escapeHtml(errorMessage || "浏览器会话已登录，正在等待首次采集。")} 点击「立即采集」获取最新 Credits 余额、月度消耗与套餐包明细。</p>
+          </div>
+        </div>
+      </section>${actionPanelHtml()}`;
+    } else {
+      const collectorAuth =
+        status &&
+        status.loggedIn !== true &&
+        (status.loginState === "expired" ||
+          status.loginState === "error" ||
+          Boolean(status.error) ||
+          Boolean(status.lastError));
+      bodyHtml =
+        renderAntDigitalSetupPanel(
+          collectorAuth
+            ? status.error || status.lastError || errorMessage
+            : errorMessage,
+          collectorAuth ? "auth" : "setup",
+        ) + actionPanelHtml();
+    }
   } else if (envelope.status === "auth_required") {
-    bodyHtml = renderAntDigitalSetupPanel(errorMessage, "auth");
+    bodyHtml =
+      renderAntDigitalSetupPanel(errorMessage, "auth") + actionPanelHtml();
   } else if (envelope.status === "error" && snapshot) {
     banners.push(
       renderBanner(
@@ -2216,11 +2468,38 @@ function renderAntDigital() {
         `${errorMessage || "请稍后重试。"} 数据时间为 ${formatDateTime(snapshot.fetchedAt)}。`,
       ),
     );
-    bodyHtml = renderAntDigitalCard(snapshot, true) + credentialBarHtml;
-  } else {
     bodyHtml =
-      renderAntDigitalErrorPanel(errorMessage || state.antdigitalRequestError || "请稍后重试。") +
-      credentialBarHtml;
+      renderAntDigitalCard(snapshot, true) +
+      (actionPanelHtml() || credentialBarHtml);
+  } else {
+    const collectorAuth =
+      status &&
+      status.loggedIn !== true &&
+      (status.loginState === "expired" ||
+        Boolean(status.error) ||
+        Boolean(status.lastError));
+    if (collectorAuth) {
+      bodyHtml =
+        renderAntDigitalSetupPanel(
+          errorMessage || status.error || status.lastError || "登录态已失效。",
+          "auth",
+        ) + actionPanelHtml();
+    } else {
+      if (!state.antdigitalRequestError) {
+        banners.push(
+          renderBanner(
+            "danger",
+            "蚂蚁数科 MaaS 查询失败",
+            errorMessage || "请稍后重试。",
+          ),
+        );
+      }
+      bodyHtml =
+        renderAntDigitalErrorPanel(
+          errorMessage || state.antdigitalRequestError || "请稍后重试。",
+        ) +
+        (actionPanelHtml() || credentialBarHtml);
+    }
   }
 
   setHtmlIfChanged(
@@ -2231,12 +2510,15 @@ function renderAntDigital() {
   );
 }
 
-async function loadAntDigital(force = false) {
+async function loadAntDigital(force = false, mode = "auto") {
   if (state.antdigitalLoading) {
     return;
   }
 
-  const showBusy = force || !state.antdigitalEnvelope;
+  const useSync =
+    mode === "sync" ||
+    (force && state.antdigitalStatus?.loggedIn === true);
+  const showBusy = useSync || force || !state.antdigitalEnvelope;
   state.antdigitalLoading = true;
   state.antdigitalBusy = showBusy;
   updateHeaderLoadingUi();
@@ -2246,11 +2528,14 @@ async function loadAntDigital(force = false) {
   }
 
   try {
-    const response = await fetch(force ? "/api/antdigital/refresh" : "/api/antdigital/quota", {
-      method: force ? "POST" : "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    });
+    const response = await fetch(
+      useSync ? "/api/antdigital/playwright/sync" : force ? "/api/antdigital/refresh" : "/api/antdigital/quota",
+      {
+        method: useSync || force ? "POST" : "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      },
+    );
 
     let payload = null;
     try {
@@ -2285,6 +2570,9 @@ async function loadAntDigital(force = false) {
     updateHeaderLoadingUi();
     renderAntDigital();
     updateLastChecked();
+    if (useSync) {
+      void refreshAntDigitalStatus();
+    }
   }
 }
 
@@ -2333,6 +2621,7 @@ async function saveAntDigitalCookie() {
     updateHeaderLoadingUi();
     renderAntDigital();
     updateLastChecked();
+    void refreshAntDigitalStatus();
   }
 }
 
@@ -2342,7 +2631,7 @@ async function clearAntDigitalCookie() {
   }
   if (
     !window.confirm(
-      "确定清除本机保存的蚂蚁数科 MaaS Cookie 吗？清除后会删除 Cookie 文件并返回登录/接入页，需要重新粘贴 Cookie。",
+      "确定清除本机保存的蚂蚁数科 MaaS 凭据吗？清除后会删除 Cookie 文件、浏览器 Profile 与缓存并返回登录/接入页，需要重新登录或粘贴 Cookie。",
     )
   ) {
     return;
@@ -2369,9 +2658,23 @@ async function clearAntDigitalCookie() {
     }
     state.antdigitalRequestError = null;
     state.antdigitalFormError = null;
+    state.antdigitalStatus = {
+      loggedIn: false,
+      loginState: "idle",
+      loginActive: false,
+      syncing: false,
+      headless: state.antdigitalStatus?.headless !== false,
+      pollSeconds: state.antdigitalStatus?.pollSeconds ?? 0,
+      hasScreenshot: false,
+      screenshotVersion: null,
+      message: null,
+      error: null,
+      lastError: null,
+      lastSyncAt: null,
+    };
     state.antdigitalEnvelope = notConfiguredEnvelope(
       "ANTDIGITAL_NOT_CONFIGURED",
-      "尚未配置蚂蚁数科 MaaS 登录 Cookie。",
+      "尚未登录蚂蚁数科 MaaS。",
     );
   } catch (error) {
     state.antdigitalRequestError =
@@ -2381,6 +2684,210 @@ async function clearAntDigitalCookie() {
     updateHeaderLoadingUi();
     renderAntDigital();
     updateLastChecked();
+    void refreshAntDigitalStatus();
+  }
+}
+
+let antdigitalStatusPollTimer = null;
+
+function scheduleAntDigitalStatusPoll() {
+  if (antdigitalStatusPollTimer) {
+    window.clearTimeout(antdigitalStatusPollTimer);
+    antdigitalStatusPollTimer = null;
+  }
+  const status = state.antdigitalStatus;
+  const fast =
+    state.activePlatform === "antdigital" &&
+    (state.antdigitalAction !== null ||
+      status === null ||
+      status.loginActive === true ||
+      status.syncing === true ||
+      status.loginState === "starting" ||
+      status.loginState === "waiting_login");
+  antdigitalStatusPollTimer = window.setTimeout(() => {
+    antdigitalStatusPollTimer = null;
+    void refreshAntDigitalStatus();
+  }, fast ? 2000 : 15000);
+}
+
+function setAntDigitalLocalError(message) {
+  const previous = state.antdigitalStatus || {
+    loggedIn: false,
+    loginState: "idle",
+    loginActive: false,
+    syncing: false,
+    headless: true,
+    pollSeconds: 0,
+    hasScreenshot: false,
+    screenshotVersion: null,
+  };
+  state.antdigitalStatus = {
+    ...previous,
+    loginActive: false,
+    syncing: false,
+    loginState: previous.loggedIn ? "authenticated" : "error",
+    error: message,
+    lastError: message,
+  };
+}
+
+async function refreshAntDigitalStatus() {
+  if (state.antdigitalStatusRefreshing) {
+    return;
+  }
+  state.antdigitalStatusRefreshing = true;
+  try {
+    const response = await fetch("/api/antdigital/playwright/status", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (response.status === 404) {
+      state.antdigitalUnavailable = true;
+      renderAntDigital();
+      return;
+    }
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
+      state.antdigitalUnavailable = true;
+      renderAntDigital();
+      return;
+    }
+    state.antdigitalUnavailable = false;
+    const previous = state.antdigitalStatus;
+    state.antdigitalStatus = payload;
+    renderAntDigital();
+
+    const justLoggedIn =
+      previous !== null &&
+      previous !== undefined &&
+      previous.loggedIn !== true &&
+      payload.loggedIn === true;
+    const becameExpired =
+      payload.loggedIn !== true &&
+      (payload.loginState === "expired" || payload.loginState === "error") &&
+      (previous === null ||
+        previous === undefined ||
+        previous.loggedIn === true ||
+        previous.loginState !== payload.loginState);
+    if (justLoggedIn && !state.antdigitalLoading) {
+      void loadAntDigital(false);
+    } else if (becameExpired && !state.antdigitalLoading) {
+      void loadAntDigital(false);
+    } else if (
+      payload.loggedIn === true &&
+      state.antdigitalEnvelope?.status === "not_configured" &&
+      !state.antdigitalLoading
+    ) {
+      void loadAntDigital(false);
+    }
+  } catch {
+    state.antdigitalUnavailable = true;
+  } finally {
+    state.antdigitalStatusRefreshing = false;
+    scheduleAntDigitalStatusPoll();
+  }
+}
+
+async function startAntDigitalLogin(reset = false) {
+  if (state.antdigitalAction || state.antdigitalLoading) {
+    return;
+  }
+  state.antdigitalAction = "login";
+  state.antdigitalFormError = null;
+  state.antdigitalRequestError = null;
+  updateHeaderLoadingUi();
+  renderAntDigital();
+  try {
+    const response = await fetch("/api/antdigital/playwright/login/start", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ reset }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
+      const message =
+        payload?.error?.message ||
+        `启动蚂蚁数科 MaaS 扫码登录失败（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+    state.antdigitalStatus = payload;
+    state.antdigitalUnavailable = false;
+    if (payload.loggedIn === true && payload.loginActive !== true) {
+      await loadAntDigital(false);
+    }
+  } catch (error) {
+    setAntDigitalLocalError(
+      error instanceof Error ? error.message : "启动蚂蚁数科 MaaS 扫码登录失败。",
+    );
+  } finally {
+    state.antdigitalAction = null;
+    updateHeaderLoadingUi();
+    renderAntDigital();
+    updateLastChecked();
+    void refreshAntDigitalStatus();
+  }
+}
+
+async function cancelAntDigitalLogin() {
+  if (state.antdigitalAction) {
+    return;
+  }
+  state.antdigitalAction = "cancel";
+  updateHeaderLoadingUi();
+  renderAntDigital();
+  try {
+    const response = await fetch("/api/antdigital/playwright/login/cancel", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (response.ok && payload && typeof payload.loggedIn === "boolean") {
+      state.antdigitalStatus = payload;
+    }
+  } catch (error) {
+    setAntDigitalLocalError(
+      error instanceof Error ? error.message : "取消蚂蚁数科 MaaS 扫码登录失败。",
+    );
+  } finally {
+    state.antdigitalAction = null;
+    updateHeaderLoadingUi();
+    renderAntDigital();
+    updateLastChecked();
+    void refreshAntDigitalStatus();
+  }
+}
+
+async function runAntDigitalSync() {
+  if (state.antdigitalAction || state.antdigitalLoading) {
+    return;
+  }
+  state.antdigitalAction = "sync";
+  updateHeaderLoadingUi();
+  renderAntDigital();
+  try {
+    await loadAntDigital(false, "sync");
+  } finally {
+    state.antdigitalAction = null;
+    updateHeaderLoadingUi();
+    renderAntDigital();
+    updateLastChecked();
+    void refreshAntDigitalStatus();
   }
 }
 
@@ -6567,6 +7074,14 @@ document.addEventListener("click", (event) => {
     void saveAntDigitalCookie();
   } else if (action === "antdigital-clear-cookie") {
     void clearAntDigitalCookie();
+  } else if (action === "antdigital-login") {
+    void startAntDigitalLogin(false);
+  } else if (action === "antdigital-refresh-qr" || action === "antdigital-relogin") {
+    void startAntDigitalLogin(true);
+  } else if (action === "antdigital-cancel-login") {
+    void cancelAntDigitalLogin();
+  } else if (action === "antdigital-sync") {
+    void runAntDigitalSync();
   } else if (action === "workbuddy-save-cookie") {
     void saveWorkBuddyCookie();
   } else if (action === "workbuddy-clear-cookie") {
@@ -6756,8 +7271,15 @@ function shouldAutoRefreshDeepSeek() {
 }
 
 function shouldAutoRefreshAntDigital() {
-  // Invalid/expired MaaS cookies return to the login/setup page; stop polling
-  // until the user pastes a fresh cookie or manually retries.
+  // Invalid/expired MaaS cookies return to the login/setup page; stop quota polling
+  // until the user logs in again, pastes a fresh cookie, or manually retries.
+  if (
+    state.antdigitalStatus?.loginActive === true ||
+    state.antdigitalStatus?.loginState === "waiting_login" ||
+    state.antdigitalStatus?.loginState === "starting"
+  ) {
+    return false;
+  }
   return (
     state.antdigitalEnvelope?.status !== "auth_required" &&
     !state.antdigitalAction &&
@@ -6825,6 +7347,7 @@ void refreshTraeStatus();
 void refreshQoderStatus();
 void refreshDoubaoStatus();
 void refreshLoomyStatus();
+void refreshAntDigitalStatus();
 void load(false);
 void loadDeepSeek(false);
 void loadAntDigital(false);

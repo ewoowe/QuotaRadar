@@ -50,6 +50,7 @@ import {
 import type { PlaywrightController } from "./services/playwright-collector.js";
 import type { DeepSeekService } from "./services/deepseek-service.js";
 import type { AntDigitalService } from "./services/antdigital-service.js";
+import type { AntDigitalPlaywrightController } from "./services/antdigital-playwright-collector.js";
 import type { QoderPlaywrightController } from "./services/qoder-playwright-collector.js";
 import type { QoderService } from "./services/qoder-service.js";
 import type { DoubaoWorkPlaywrightController } from "./services/doubao-work-playwright-collector.js";
@@ -65,6 +66,7 @@ export interface BuildAppOptions {
   quotaService: QuotaService;
   deepseek?: DeepSeekService;
   antdigitalService?: AntDigitalService;
+  antdigitalPlaywright?: AntDigitalPlaywrightController;
   traeService?: TraeService;
   traePlaywright?: TraePlaywrightController;
   qoderService?: QoderService;
@@ -320,14 +322,24 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
 
   const antdigital = options.antdigitalService;
+  const antdigitalPlaywright = options.antdigitalPlaywright;
   if (antdigital) {
     app.get("/api/antdigital/quota", async (_request, reply) =>
       sendEnvelope(reply, await antdigital.getQuota()),
     );
 
-    app.post("/api/antdigital/refresh", async (_request, reply) =>
-      sendEnvelope(reply, await antdigital.getQuota({ force: true })),
-    );
+    app.post("/api/antdigital/refresh", async (_request, reply) => {
+      if (antdigitalPlaywright) {
+        const cookie = await options.antdigitalCookieSource
+          ?.getCookie()
+          .catch(() => null);
+        if (cookie) {
+          return sendEnvelope(reply, await antdigital.getQuota({ force: true }));
+        }
+        return sendEnvelope(reply, await antdigitalPlaywright.syncNow());
+      }
+      return sendEnvelope(reply, await antdigital.getQuota({ force: true }));
+    });
 
     app.post("/api/antdigital/cookie", { bodyLimit: 1_000_000 }, async (request, reply) => {
       const raw = readCookieFromBody(request.body);
@@ -359,9 +371,18 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
           header,
           normalizeAntDigitalCookie,
         );
+        await antdigitalPlaywright?.clearCredentials?.().catch(() => undefined);
         options.antdigitalCookieSource?.setCredential?.(header);
         antdigital.clearSnapshot();
-        const quota = await antdigital.getQuota({ force: true });
+        let quota = antdigitalPlaywright
+          ? await antdigitalPlaywright.syncNow().catch(() => null)
+          : await antdigital.getQuota({ force: true });
+        if (!quota) {
+          quota = await antdigital.getQuota();
+        }
+        if (antdigitalPlaywright && quota.status !== "ok") {
+          antdigital.clearSnapshot();
+        }
         return reply.send({ ok: true, saved: true, pairs: saved.pairs, quota });
       } catch (error) {
         if (error instanceof CookieFileError) {
@@ -378,9 +399,59 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     app.delete("/api/antdigital/cookie", async (_request, reply) => {
       options.antdigitalCookieSource?.setCredential?.(null);
       await clearCookieFile(options.config.antdigitalCookieFile);
+      await antdigitalPlaywright?.clearCredentials?.().catch(() => undefined);
       antdigital.clearSnapshot();
       return reply.send({ ok: true, cleared: true });
     });
+  }
+
+  if (antdigitalPlaywright) {
+    app.get("/api/antdigital/playwright/status", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send(antdigitalPlaywright.getStatus());
+    });
+
+    app.post("/api/antdigital/playwright/login/start", async (request, reply) => {
+      const body =
+        request.body && typeof request.body === "object"
+          ? (request.body as { reset?: unknown })
+          : {};
+      reply.header("cache-control", "no-store");
+      try {
+        return reply.send(
+          await antdigitalPlaywright.startLogin({ reset: body.reset === true }),
+        );
+      } catch (error) {
+        return reply.status(500).send({
+          error: {
+            code: "ANTDIGITAL_PLAYWRIGHT_LOGIN_START_FAILED",
+            message:
+              error instanceof Error
+                ? error.message
+                : "启动蚂蚁数科 MaaS Playwright 登录失败。",
+          },
+        });
+      }
+    });
+
+    app.post("/api/antdigital/playwright/login/cancel", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send(await antdigitalPlaywright.cancelLogin());
+    });
+
+    app.get("/api/antdigital/playwright/login/screenshot", async (_request, reply) => {
+      const screenshot = antdigitalPlaywright.getScreenshot();
+      if (!screenshot) {
+        return reply.status(404).send({ error: "screenshot_not_available" });
+      }
+      reply.header("content-type", "image/png");
+      reply.header("cache-control", "no-store");
+      return reply.send(screenshot.buffer);
+    });
+
+    app.post("/api/antdigital/playwright/sync", async (_request, reply) =>
+      sendEnvelope(reply, await antdigitalPlaywright.syncNow()),
+    );
   }
 
   const traeService = options.traeService;

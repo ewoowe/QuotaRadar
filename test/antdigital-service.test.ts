@@ -206,4 +206,61 @@ describe("AntDigitalService", () => {
     expect(cached).toMatchObject({ status: "ok", cached: true });
     expect(fetcher.fetchQuota).toHaveBeenCalledTimes(2);
   });
+
+  it("accepts Playwright snapshots with priority and marks them stale after the ingest window", async () => {
+    let now = new Date(NOW);
+    const fetcher = { fetchQuota: vi.fn(async () => rawPayload()) };
+    const service = new AntDigitalService({
+      cookieSource: cookieSource(COOKIE),
+      fetcher,
+      cacheTtlMs: 60_000,
+      ingestStaleAfterMs: 10 * 60_000,
+      now: () => now,
+    });
+    const snapshot = {
+      provider: "antdigital",
+      providerLabel: "蚂蚁数科 MaaS",
+      account: { userId: "u1", tenantId: "t1", displayName: "测试用户" },
+      bucket: {
+        key: "antdigital:credits",
+        category: "included_allowance",
+        unit: "Credits",
+        limit: 1000,
+        used: 600,
+        remaining: 400,
+        source: "playwright",
+        confidence: "exact",
+      },
+      fetchedAt: now.toISOString(),
+      warnings: [],
+      sourceNote: "test",
+    } as unknown as AntDigitalSnapshot;
+
+    const accepted = service.acceptSnapshot(snapshot);
+    expect(accepted).toMatchObject({ status: "ok", cached: false, stale: false });
+    expect(service.peekSnapshot()).toBe(snapshot);
+
+    const first = await service.getQuota();
+    expect(first).toMatchObject({
+      status: "ok",
+      cached: true,
+      stale: false,
+      snapshot,
+    });
+    expect(fetcher.fetchQuota).not.toHaveBeenCalled();
+
+    now = new Date(now.getTime() + 10 * 60_001);
+    const stale = await service.getQuota();
+    expect(stale).toMatchObject({ status: "ok", cached: true, stale: true });
+    expect(fetcher.fetchQuota).not.toHaveBeenCalled();
+
+    service.clearSnapshot();
+    expect(service.peekSnapshot()).toBeNull();
+    const refreshed = await service.getQuota({ force: true });
+    expect(refreshed).toMatchObject({
+      status: "ok",
+      snapshot: { bucket: { source: "web_session" } },
+    });
+    expect(fetcher.fetchQuota).toHaveBeenCalledTimes(1);
+  });
 });

@@ -22,6 +22,7 @@ export interface AppConfig {
   loomyProfileDir: string;
   loomyCookieFile: string;
   loomyCookieEnv: string | undefined;
+  antdigitalProfileDir: string;
   antdigitalCookieFile: string;
   antdigitalCookieEnv: string | undefined;
   playwrightHeadless: boolean;
@@ -101,6 +102,8 @@ export function parseConfig(
   const loomyProfileDir = env.LOOMY_PROFILE_DIR?.trim() || ".secrets/loomy-profile";
   const loomyCookieFile = env.LOOMY_COOKIE_FILE?.trim() || ".secrets/loomy.cookie";
   const loomyCookieEnv = env.LOOMY_COOKIE?.trim();
+  const antdigitalProfileDir =
+    env.ANTDIGITAL_PROFILE_DIR?.trim() || ".secrets/antdigital-profile";
   const antdigitalCookieFile =
     env.ANTDIGITAL_COOKIE_FILE?.trim() || ".secrets/antdigital.cookie";
   const antdigitalCookieEnv = env.ANTDIGITAL_COOKIE?.trim();
@@ -135,6 +138,7 @@ export function parseConfig(
     loomyCookieFile: path.resolve(cwd, loomyCookieFile),
     loomyCookieEnv:
       loomyCookieEnv && loomyCookieEnv.length > 0 ? loomyCookieEnv : undefined,
+    antdigitalProfileDir: path.resolve(cwd, antdigitalProfileDir),
     antdigitalCookieFile: path.resolve(cwd, antdigitalCookieFile),
     antdigitalCookieEnv:
       antdigitalCookieEnv && antdigitalCookieEnv.length > 0

@@ -10,6 +10,7 @@ import { WorkBuddyClient } from "./providers/workbuddy/client.js";
 import { WorkBuddyCookieSource } from "./providers/workbuddy/cookie.js";
 import { DeepSeekService } from "./services/deepseek-service.js";
 import { AntDigitalService } from "./services/antdigital-service.js";
+import { AntDigitalPlaywrightCollector } from "./services/antdigital-playwright-collector.js";
 import { DoubaoWorkPlaywrightCollector } from "./services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "./services/doubao-work-service.js";
 import { LoomyDirectClient } from "./providers/loomy/client.js";
@@ -69,10 +70,23 @@ async function main(): Promise<void> {
     file: config.antdigitalCookieFile,
     cookie: config.antdigitalCookieEnv,
   });
+  const antdigitalClient = new AntDigitalClient();
   const antdigital = new AntDigitalService({
     cookieSource: antdigitalCookieSource,
-    fetcher: new AntDigitalClient(),
+    fetcher: antdigitalClient,
     cacheTtlMs: config.cacheTtlMs,
+    ingestStaleAfterMs,
+  });
+  const antdigitalPlaywright = new AntDigitalPlaywrightCollector({
+    profileDir: config.antdigitalProfileDir,
+    headless: config.playwrightHeadless,
+    channel: config.playwrightChannel,
+    executablePath: config.playwrightExecutablePath,
+    pollIntervalMs: config.playwrightPollMs,
+    loginTimeoutMs: config.playwrightLoginTimeoutMs,
+    antdigitalService: antdigital,
+    fetcher: antdigitalClient,
+    cookieSource: antdigitalCookieSource,
   });
 
   const traeService = new TraeService({ ingestStaleAfterMs });
@@ -150,6 +164,7 @@ async function main(): Promise<void> {
     quotaService,
     deepseek,
     antdigitalService: antdigital,
+    antdigitalPlaywright,
     traeService,
     traePlaywright,
     qoderService,
@@ -174,6 +189,7 @@ async function main(): Promise<void> {
       playwright.close(),
       traePlaywright.close(),
       qoderPlaywright.close(),
+      antdigitalPlaywright.close(),
       doubaoWorkPlaywright.close(),
       loomyPlaywright.close(),
     ]).then(
@@ -189,6 +205,7 @@ async function main(): Promise<void> {
   playwright.startAutoSync();
   traePlaywright.startAutoSync();
   qoderPlaywright.startAutoSync();
+  antdigitalPlaywright.startAutoSync();
   doubaoWorkPlaywright.startAutoSync();
   loomyPlaywright.startAutoSync();
   app.log.info(
@@ -196,6 +213,7 @@ async function main(): Promise<void> {
       url: `http://${config.host}:${config.port}`,
       workbuddyAuthSource: cookieSource.describe(),
       deepseekAuthSource: deepseekKeySource.describe(),
+      antdigitalProfileDir: config.antdigitalProfileDir,
       antdigitalCookieSource: antdigitalCookieSource.describe(),
       cacheTtlSeconds: config.cacheTtlMs / 1000,
       playwrightProfileDir: config.workbuddyProfileDir,

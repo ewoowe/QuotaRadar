@@ -8,6 +8,7 @@ export interface AntDigitalServiceOptions {
   cookieSource: AntDigitalCookieSource;
   fetcher: AntDigitalQuotaFetcher;
   cacheTtlMs: number;
+  ingestStaleAfterMs?: number;
   now?: () => Date;
 }
 
@@ -15,13 +16,19 @@ export interface GetAntDigitalQuotaOptions {
   force?: boolean;
 }
 
+const DEFAULT_INGEST_STALE_MS = 10 * 60_000;
+
 export class AntDigitalService {
   private readonly cookieSource: AntDigitalCookieSource;
   private readonly fetcher: AntDigitalQuotaFetcher;
   private readonly cacheTtlMs: number;
+  private readonly ingestStaleAfterMs: number;
   private readonly now: () => Date;
 
   private cache: { snapshot: AntDigitalSnapshot; expiresAtMs: number } | null = null;
+  /** Snapshot accepted from the Playwright browser session; takes priority over cookie cache. */
+  private playwrightSnapshot: AntDigitalSnapshot | null = null;
+  private playwrightReceivedAtMs: number | null = null;
   private inFlight: Promise<QuotaEnvelope> | null = null;
   private epoch = 0;
 
@@ -29,13 +36,45 @@ export class AntDigitalService {
     this.cookieSource = options.cookieSource;
     this.fetcher = options.fetcher;
     this.cacheTtlMs = options.cacheTtlMs;
+    this.ingestStaleAfterMs = options.ingestStaleAfterMs ?? DEFAULT_INGEST_STALE_MS;
     this.now = options.now ?? (() => new Date());
   }
 
-  /** Drops the cached quota, e.g. after the user clears credentials. */
+  /** Accepts a snapshot collected from the persistent Playwright browser profile. */
+  acceptSnapshot(snapshot: AntDigitalSnapshot): QuotaEnvelope {
+    const now = this.now();
+    this.playwrightSnapshot = snapshot;
+    this.playwrightReceivedAtMs = now.getTime();
+    return {
+      status: "ok",
+      snapshot,
+      stale: false,
+      cached: false,
+      checkedAt: now.toISOString(),
+      error: null,
+    };
+  }
+
+  /** Accepts a snapshot collected directly with a saved web-session Cookie. */
+  acceptDirectSnapshot(snapshot: AntDigitalSnapshot): QuotaEnvelope {
+    const now = this.now();
+    this.cache = {
+      snapshot,
+      expiresAtMs: now.getTime() + this.cacheTtlMs,
+    };
+    return this.okEnvelope(snapshot, now, false);
+  }
+
+  peekSnapshot(): AntDigitalSnapshot | null {
+    return this.playwrightSnapshot ?? this.cache?.snapshot ?? null;
+  }
+
+  /** Drops cached and Playwright snapshots, e.g. after clear credentials or logout. */
   clearSnapshot(): void {
     this.epoch += 1;
     this.cache = null;
+    this.playwrightSnapshot = null;
+    this.playwrightReceivedAtMs = null;
   }
 
   async getQuota(options: GetAntDigitalQuotaOptions = {}): Promise<QuotaEnvelope> {
@@ -44,6 +83,17 @@ export class AntDigitalService {
     }
 
     const now = this.now();
+    if (this.playwrightSnapshot && this.playwrightReceivedAtMs !== null) {
+      const ageMs = Math.max(0, now.getTime() - this.playwrightReceivedAtMs);
+      return {
+        status: "ok",
+        snapshot: this.playwrightSnapshot,
+        stale: ageMs > this.ingestStaleAfterMs,
+        cached: true,
+        checkedAt: now.toISOString(),
+        error: null,
+      };
+    }
     if (!options.force && this.cache && now.getTime() < this.cache.expiresAtMs) {
       return this.okEnvelope(this.cache.snapshot, now, true);
     }

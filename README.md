@@ -20,14 +20,14 @@
      ├─ HTTP 路由与静态资源：/api/*、/healthz、web/ 白名单
      ├─ QuotaService：WorkBuddy 优先快照 / Cookie 缓存
      ├─ DeepSeekService：API Key 余额缓存
-     ├─ AntDigitalService：蚂蚁数科 MaaS 登录 Cookie 额度缓存
+     ├─ AntDigitalService：蚂蚁数科 MaaS 登录 Cookie / 浏览器会话额度缓存
      ├─ TraeService / QoderService / DoubaoWorkService / LoomyService：最近一次采集快照
      ├─ PlaywrightWorkBuddyCollector ─┐
      ├─ TraePlaywrightCollector ──────┤
      ├─ QoderPlaywrightCollector ─────┤ 按需启动本机 Chrome / Edge
      ├─ DoubaoWorkPlaywrightCollector ┤（各自独立持久化 Profile、登录截图、定时采集）
-     └─ LoomyPlaywrightCollector ─────┤
-                    │                 ┘
+     ├─ LoomyPlaywrightCollector ─────┤
+     └─ AntDigitalPlaywrightCollector ┘
      ┌──────────────┼──────────────────────────────────────────────────────────────┐
  官方 HTTPS     网页私有接口                                                         网页私有接口
  api.deepseek.com  www.workbuddy.cn / www.trae.cn / qoder.com.cn / loomy.xunfei.cn / maas.antdigital.com  www.doubao.com
@@ -40,9 +40,9 @@
 | --- | --- | --- | --- |
 | `QuotaService` | 手动 Cookie 服务端请求，或扩展/Playwright 推送快照 | 一个优先快照槽位 + Cookie 结果缓存 | 优先快照覆盖 Cookie 查询；Cookie 缓存 TTL 为 `QUOTA_CACHE_TTL_SECONDS`；优先快照超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记 `stale: true`；失败时保留上次快照，401 清除 Cookie 缓存 |
 | `DeepSeekService` | 官方 `GET /user/balance`（Bearer API Key） | 按 `QUOTA_CACHE_TTL_SECONDS`（默认 60 秒）缓存 | `force: true` 绕过缓存；失败保留旧快照并标记过期，401 清除缓存 |
-| `AntDigitalService` | 网页 Cookie 直连 `maas.antdigital.com` 的 `userInfo`、`credit/plan/overview` 与 `credit/plan/packages` | 按 `QUOTA_CACHE_TTL_SECONDS`（默认 60 秒）缓存 | `force: true` 绕过缓存；失败保留旧快照并标记过期，Cookie 无效或登录态过期（401/403/登录跳转）清除缓存并返回 `auth_required` |
+| `AntDigitalService` | 接收蚂蚁数科 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `maas.antdigital.com` 的 `userInfo`、`credit/plan/overview` 与 `credit/plan/packages` | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回，超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记过期；Cookie 无效或登录态过期（401/403/登录跳转）清除缓存并返回 `auth_required` |
 | `TraeService` / `QoderService` / `DoubaoWorkService` / `LoomyService` | 仅接收各自 Playwright Collector（或 Qoder / 豆包工作 / Loomy Cookie 直连）采集结果 | 最近一次快照 | 超过同一个 `ingestStaleAfterMs` 标记 `stale: true`；无快照时返回 `not_configured` |
-| 五个 Playwright Collector | `chromium.launchPersistentContext` 按需启动浏览器，页面内执行取数 JS | 登录状态、二维码截图、定时器、进行中的任务 | 登录/采集各串行去重；采集结束立即 `context.close()`；自动同步间隔 `PLAYWRIGHT_POLL_SECONDS`，启动时若已有 Profile 会先采集一次 |
+| 六个 Playwright Collector | `chromium.launchPersistentContext` 按需启动浏览器，页面内执行取数 JS | 登录状态、二维码截图、定时器、进行中的任务 | 登录/采集各串行去重；采集结束立即 `context.close()`；自动同步间隔 `PLAYWRIGHT_POLL_SECONDS`，启动时若已有 Profile 会先采集一次 |
 
 约定：
 
@@ -125,11 +125,14 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 
 ## 蚂蚁数科 MaaS 接入（Token Plan 网页 Credits）
 
-蚂蚁数科 MaaS 的 `https://maas.antdigital.com/console/token-plan-agent`（「我的订阅」→ Token Plan for Agent）没有面向个人账户的公开额度 API。QuotaRadar 通过网页登录 Cookie 直连同一套私有接口，展示可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细（总量、已用、剩余、有效期、来源、扣减状态）。
+蚂蚁数科 MaaS 的 `https://maas.antdigital.com/console/token-plan-agent`（「我的订阅」→ Token Plan for Agent）没有面向个人账户的公开额度 API。QuotaRadar 支持**支付宝扫码登录（Playwright 持久化会话）**与**备用 Cookie 直连**两种方式读取同一套私有接口，展示可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细（总量、已用、剩余、有效期、来源、扣减状态）。
 
-- 直连 Cookie（无需浏览器）：在蚂蚁数科 MaaS 标签页的接入指引（或登录失效提示）中**粘贴 Cookie 到页面输入框**，点击「保存并采集」，后端会校验（拒绝 Set-Cookie 响应头与空内容）并写入 `.secrets/antdigital.cookie`（权限 600），随后立即调用 `GET /onexapi/common/spi/userInfo` → `GET /api/v1/tenants/{tenantId}/credit/plan/overview` → `GET /api/v1/tenants/{tenantId}/credit/plan/packages` 采集一次；也可以手动写入该文件或设置环境变量 `ANTDIGITAL_COOKIE`。
+- 扫码登录（推荐）：在蚂蚁数科 MaaS 标签页点击「启动蚂蚁数科扫码登录」，后端用 Playwright 打开 `https://maas.antdigital.com/console/token-plan-agent`，未登录时跳转到数字科技统一登录页（`cloudauth.cloud.alipay.com`，默认「支付宝快捷扫码登录」）。无头模式下看板展示登录二维码（截取登录页的二维码 canvas），用支付宝 App 扫码并在手机上确认，页面跳回 `maas.antdigital.com` 后自动采集额度并持久化登录态到 `.secrets/antdigital-profile`，之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集；需要账密 / 手机号登录时设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口切换登录方式。
+- 扫码登录生命周期：等待登录时看板显示二维码与「刷新登录页」「取消登录」；登录成功后显示「立即采集」「重新登录」「清除凭据」；登录等待超时或会话失效时返回登录/接入页，需要重新扫码。重新登录会重建 Profile 并清空旧会话与缓存。
+- 直连 Cookie（备用，无需启动浏览器）：在蚂蚁数科 MaaS 标签页的接入指引（或登录失效提示）中**粘贴 Cookie 到页面输入框**，点击「保存并采集」，后端会先清理旧 Playwright 会话，再校验（拒绝 Set-Cookie 响应头与空内容）并写入 `.secrets/antdigital.cookie`（权限 600），随后立即调用 `GET /onexapi/common/spi/userInfo` → `GET /api/v1/tenants/{tenantId}/credit/plan/overview` → `GET /api/v1/tenants/{tenantId}/credit/plan/packages` 采集一次；也可以手动写入该文件或设置环境变量 `ANTDIGITAL_COOKIE`。
 - Cookie 获取：在浏览器登录 `https://maas.antdigital.com/console/token-plan-agent`（数字科技统一登录，支持支付宝扫码 / 账密 / 手机号），打开开发者工具 Network，刷新页面，从任一发往 `maas.antdigital.com` 的请求（如 `/onexapi/common/spi/userInfo`）的 Request Headers 复制完整 `Cookie` 请求头。Cookie 等同于登录态，请勿提交到 Git。
-- 失效与清理：Cookie 无效或登录态过期时接口返回 `ANTDIGITAL_AUTH_REQUIRED`，清空当前快照并回到登录/接入页，页面停止自动轮询；重新粘贴即可。数据页和登录/接入页都有「清除凭据」按钮，会删除 `.secrets/antdigital.cookie`、运行时覆盖与内存快照并返回登录/接入页。
+- 失效与清理：Cookie 无效或登录态过期时接口返回 `ANTDIGITAL_AUTH_REQUIRED`，Playwright 采集鉴权失败时清空当前快照、登录标记与 Profile 登录状态并返回 `expired`；看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/antdigital.cookie`、运行时覆盖、`.secrets/antdigital-profile`、登录标记与内存快照并返回登录/接入页。
+- 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `ANTDIGITAL_PROFILE_DIR` 控制。
 - 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [蚂蚁数科 MaaS 官方 Token Plan 页面](https://maas.antdigital.com/console/token-plan-agent) 为准。
 
 ## 豆包工作接入（Playwright 网页额度）
@@ -181,7 +184,7 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - 豆包工作网页额度采集：豆包 / 飞书扫码登录一次后，定时读取可用点数、套餐 / 赠送构成、订阅到期时间与额度批次
 - Qoder CN 网页用量采集：阿里云账号登录一次后，定时读取 Credits、套餐 / 资源包分组与资源包到期时间
 - Loomy 网页积分与用量采集：Cookie 直连或手机号验证码登录一次后，定时读取可用积分、近 7 天消耗、消耗构成与积分明细
-- 蚂蚁数科 MaaS 网页额度采集：Cookie 直连读取 Token Plan for Agent 的可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细
+- 蚂蚁数科 MaaS 网页额度采集：支付宝扫码登录（Playwright 持久化会话，自动定时采集并展示二维码）或 Cookie 直连读取 Token Plan for Agent 的可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细
 - 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy 与蚂蚁数科 MaaS 之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，后台同步与每 60 秒的前端轮询继续运行
 - 手动 Cookie / API Key 备用通道，凭据缺失/无效/上游异常完整提示
 - 各凭据平台提供「清除凭据」按钮：后台清理已保存的 Key / Cookie、登录标记、浏览器会话与内存快照，接口返回 `not_configured`，页面立即回到登录/接入页，可粘贴新的凭据；Key 或 Cookie 无效时同样返回登录/接入页
@@ -211,7 +214,7 @@ Qoder CN 接入（推荐 Cookie 直连）：在你自己的浏览器登录 `http
 
 Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌面端登录 `https://loomy.xunfei.cn`，从请求头复制包含 `loomy_web_session` 的完整 `Cookie`，切换到 **Loomy** 标签粘贴到接入指引的输入框并点击「保存并采集」，后端会写入 `.secrets/loomy.cookie` 并立即采集。也可点击「启动 Loomy 登录」走 Playwright：无头模式只显示登录页截图（无法输入手机号），需要输入手机号和短信验证码时请设置 `PLAYWRIGHT_HEADLESS=false`。
 
-蚂蚁数科接入（Cookie 直连）：在你自己的浏览器登录 `https://maas.antdigital.com/console/token-plan-agent`，从任一 `maas.antdigital.com` 请求的 Request Headers 复制完整 `Cookie`，切换到 **蚂蚁数科** 标签粘贴到接入指引的输入框并点击「保存并采集」，后端会写入 `.secrets/antdigital.cookie` 并立即采集 Token Plan for Agent Credits 与套餐包明细；Cookie 无效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie 并重新粘贴。
+蚂蚁数科接入（支付宝扫码登录 / Cookie 直连）：在左侧切换到 **蚂蚁数科** 标签，点击「启动蚂蚁数科扫码登录」，用支付宝 App 扫描看板中显示的二维码并在手机上确认，登录成功后会自动采集 Token Plan for Agent Credits 与套餐包明细并定时更新；登录态保存在 `.secrets/antdigital-profile`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://maas.antdigital.com/console/token-plan-agent`，从任一 `maas.antdigital.com` 请求的 Request Headers 复制完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/antdigital.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile 与缓存并重新登录或粘贴。
 
 ### 方式一：Playwright 浏览器采集（自动定时）
 
@@ -350,21 +353,29 @@ npm run start:prod
 ### 蚂蚁数科 MaaS（网页 Credits 与套餐）
 
 ```text
+方式一：扫码登录（推荐）
+看板点击「启动蚂蚁数科扫码登录」
+  └─ AntDigitalPlaywrightCollector 启动持久化 Profile（.secrets/antdigital-profile）
+       ├─ 未登录：跳转 cloudauth.cloud.alipay.com → 截图支付宝二维码到看板 → 每 2 秒轮询回跳
+       └─ 已登录：从 context.cookies 拼 Cookie → AntDigitalClient 采集 → acceptSnapshot（优先快照）
+            └─ normalizeAntDigitalSnapshot → AntDigitalService → 定时 syncNow + 写登录标记
+
+方式二：Cookie 直连（备用）
 看板粘贴 Cookie / 手动写入文件 / ANTDIGITAL_COOKIE
   └─ AntDigitalService 读取 .secrets/antdigital.cookie 或环境变量
        └─ AntDigitalClient（Node fetch，携带 Cookie）
             ├─ GET https://maas.antdigital.com/onexapi/common/spi/userInfo（获取 tenantId / userId）
             ├─ GET /api/v1/tenants/{tenantId}/credit/plan/overview（Credits 余额、消耗、生效套餐）
             └─ GET /api/v1/tenants/{tenantId}/credit/plan/packages（套餐包明细，可选降级）
-                 └─ normalizeAntDigitalSnapshot → 内存缓存 → GET /api/antdigital/quota 与看板展示
+                 └─ normalizeAntDigitalSnapshot → acceptDirectSnapshot → GET /api/antdigital/quota 与看板展示
 ```
 
 - Playwright 与扩展上报共用同一个“优先快照”槽位：最近一次成功采集/上报的快照生效，并覆盖 Cookie 查询结果；只要存在优先快照，`GET /api/quota` 和 `POST /api/quota/refresh` 都不会再尝试服务端 Cookie 查询。
-- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS 为 `"web_session"`。
+- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS 的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
 - 优先快照与各 Playwright 快照超过有效期未更新时（默认至少 10 分钟，且不短于 2.5 个 Playwright 采集周期），接口返回 `stale: true`，看板显示过期提示。
 - `POST /api/ingest/workbuddy` 仅接受 `https://www.workbuddy.cn`、`chrome-extension://` / `moz-extension://` / `safari-web-extension://` 来源或不带 `Origin` 的本机请求；其他网页来源会被 403 拒绝。
 - 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek 与蚂蚁数科 MaaS 会在下次轮询时重新查询；扩展模式需要重新点击一次同步。
-- 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS Cookie 无效时同样返回 `auth_required` 并回到登录/接入页。
+- 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS Cookie 无效时返回 `auth_required`，Playwright 会话鉴权失败时状态变为 `expired` 并清空快照与登录标记，看板同样回到登录/接入页。
 
 ## 手动 Cookie（备用）
 
@@ -410,6 +421,7 @@ chmod 600 .secrets/workbuddy.cookie
 | `LOOMY_PROFILE_DIR` | `.secrets/loomy-profile` | Loomy Playwright 持久化 Chrome Profile 目录 |
 | `LOOMY_COOKIE_FILE` | `.secrets/loomy.cookie` | Loomy 手动 Cookie 文件路径（直连模式，需包含 `loomy_web_session`） |
 | `LOOMY_COOKIE` | 无 | 直接提供 Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
+| `ANTDIGITAL_PROFILE_DIR` | `.secrets/antdigital-profile` | 蚂蚁数科 MaaS Playwright 持久化 Chrome Profile 目录（扫码登录） |
 | `ANTDIGITAL_COOKIE_FILE` | `.secrets/antdigital.cookie` | 蚂蚁数科 MaaS 手动 Cookie 文件路径（直连模式） |
 | `ANTDIGITAL_COOKIE` | 无 | 直接提供蚂蚁数科 MaaS Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
 | `DOUBAO_WORK_PROFILE_DIR` | `.secrets/doubao-work-profile` | 豆包工作 Playwright 持久化 Chrome Profile 目录 |
@@ -437,10 +449,15 @@ chmod 600 .secrets/workbuddy.cookie
 | `POST /api/deepseek/refresh` | 强制查询 DeepSeek 官方余额接口 |
 | `POST /api/deepseek/key` | 保存看板粘贴的 DeepSeek API Key 到 `.secrets/deepseek.api_key`、清空旧缓存并立即检测，请求体 `{ "apiKey": "sk-..." }`（也支持 `Authorization: Bearer` 形式）；连续无效时返回 `quota.status: "auth_required"` |
 | `DELETE /api/deepseek/key` | 清除 DeepSeek API Key 文件、运行时覆盖与内存缓存，之后 `GET /api/deepseek/quota` 返回 `not_configured` |
-| `GET /api/antdigital/quota` | 蚂蚁数科 MaaS Credits 与套餐包封装（网页 Cookie 直连，按 `QUOTA_CACHE_TTL_SECONDS` 缓存） |
-| `POST /api/antdigital/refresh` | 强制查询蚂蚁数科 MaaS `userInfo`、`credit/plan/overview` 与 `credit/plan/packages` 接口 |
-| `POST /api/antdigital/cookie` | 保存看板粘贴的蚂蚁数科 MaaS Cookie 到 `.secrets/antdigital.cookie`、清空旧快照并立即采集，请求体 `{ "cookie": "..." }`；Cookie 无效时返回 `quota.status: "auth_required"` 并让看板回到登录/接入页 |
-| `DELETE /api/antdigital/cookie` | 清除 `.secrets/antdigital.cookie`、运行时覆盖与内存快照，之后 `GET /api/antdigital/quota` 返回 `not_configured` 并返回登录/接入页 |
+| `GET /api/antdigital/quota` | 蚂蚁数科 MaaS Credits 与套餐包封装（Playwright 快照优先，否则 Cookie 直连缓存） |
+| `POST /api/antdigital/refresh` | 有直连 Cookie 时强制查询 `userInfo`、`credit/plan/overview` 与 `credit/plan/packages`；否则立即用 Playwright 采集一次 |
+| `POST /api/antdigital/cookie` | 先清理 Playwright 会话，再保存看板粘贴的蚂蚁数科 MaaS Cookie 到 `.secrets/antdigital.cookie`、清空旧快照并立即采集，请求体 `{ "cookie": "..." }`；Cookie 无效时返回 `quota.status: "auth_required"` 并让看板回到登录/接入页 |
+| `DELETE /api/antdigital/cookie` | 清除 `.secrets/antdigital.cookie`、运行时覆盖、`.secrets/antdigital-profile`、登录标记与内存快照，之后 `GET /api/antdigital/quota` 返回 `not_configured` 并返回登录/接入页 |
+| `GET /api/antdigital/playwright/status` | 蚂蚁数科 MaaS Playwright 登录与采集状态（含 `loggedIn`、`loginState`、`loginActive`、`hasScreenshot`、`screenshotVersion`、`pollSeconds`、`headless`） |
+| `POST /api/antdigital/playwright/login/start` | 启动蚂蚁数科 MaaS 支付宝扫码登录，请求体可选 `{ "reset": true }` 重建 Profile 并重新加载二维码 |
+| `POST /api/antdigital/playwright/login/cancel` | 取消等待中的蚂蚁数科 MaaS 扫码登录并关闭登录浏览器上下文 |
+| `GET /api/antdigital/playwright/login/screenshot` | 当前蚂蚁数科 MaaS 登录二维码 / 登录页 PNG |
+| `POST /api/antdigital/playwright/sync` | 立即用保存的 Cookie 或 Playwright 持久化会话采集一次蚂蚁数科 MaaS 额度 |
 | `GET /api/trae/quota` | Trae 最近一次采集的积分与用量封装 |
 | `GET /api/trae/playwright/status` | Trae Playwright 登录与采集状态 |
 | `POST /api/trae/playwright/login/start` | 启动或重启 Trae 扫码登录，请求体可选 `{ "reset": true }` |

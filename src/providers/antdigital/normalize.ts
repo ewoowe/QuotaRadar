@@ -197,6 +197,7 @@ function normalizePackages(
 export function normalizeAntDigitalSnapshot(
   raw: AntDigitalRawPayload,
   fetchedAt: Date,
+  source: "web_session" | "playwright" = "web_session",
 ): AntDigitalSnapshot {
   const observedAt = fetchedAt.toISOString();
   const overview = isRecord(raw.overview) ? raw.overview : null;
@@ -293,7 +294,7 @@ export function normalizeAntDigitalSnapshot(
       limit: totalCredit,
       used: totalConsumedCredit,
       remaining: totalRemainingCredit,
-      source: "web_session",
+      source,
       confidence: "exact",
       observedAt,
     },
