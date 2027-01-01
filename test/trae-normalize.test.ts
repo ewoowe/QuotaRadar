@@ -74,16 +74,23 @@ describe("normalizeTraeSnapshot", () => {
       endDate: "2026-12-31",
       totalUsage: 321.5,
     });
-    expect(snapshot.packs).toHaveLength(2);
+    expect(snapshot.packs).toHaveLength(3);
     expect(snapshot.packs.map((pack) => pack.label)).toEqual([
       "活动奖励积分",
       "Pro 会员",
+      "已过期套餐",
     ]);
+    expect(snapshot.packs[0]).toMatchObject({ active: true });
+    expect(snapshot.packs[2]).toMatchObject({
+      active: false,
+      total: 9999,
+      remaining: 0,
+    });
     expect(snapshot.sourceNote).toContain("Trae");
     expect(snapshot.warnings).toEqual([]);
   });
 
-  it("unwraps data envelopes, skips inactive packs and uses usage/balance fallbacks", () => {
+  it("unwraps data envelopes, keeps inactive packs in details but excludes them from totals", () => {
     const payload = {
       entitlement: {
         code: 0,
@@ -109,7 +116,57 @@ describe("normalizeTraeSnapshot", () => {
       remaining: 160,
     });
     expect(snapshot.windowUsage?.totalUsage).toBe(12.34);
-    expect(snapshot.packs).toEqual([]);
+    expect(snapshot.packs).toEqual([
+      {
+        id: "trae-pack-0",
+        label: "Free",
+        productType: null,
+        total: 100,
+        used: null,
+        remaining: 100,
+        expiresAt: null,
+        active: false,
+      },
+    ]);
+  });
+
+  it("keeps active exhausted packs in both details and current quota totals", () => {
+    const snapshot = normalizeTraeSnapshot(
+      {
+        entitlement: {
+          user_entitlement_pack_list: [
+            {
+              display_desc: "签到奖励",
+              entitlement_base_info: {
+                entitlement_id: "used-up-1",
+                ent_status: 0,
+                quota: { credits_limit: 100 },
+              },
+              usage: { credits_amount: 100 },
+            },
+            {
+              display_desc: "可用积分包",
+              entitlement_base_info: {
+                entitlement_id: "active-1",
+                ent_status: 0,
+                quota: { credits_limit: 50 },
+              },
+              usage: { credits_amount: 20 },
+            },
+          ],
+        },
+      },
+      NOW,
+    );
+
+    expect(snapshot.bucket).toMatchObject({ limit: 150, used: 120, remaining: 30 });
+    expect(snapshot.packs).toHaveLength(2);
+    expect(snapshot.packs.find((pack) => pack.label === "签到奖励")).toMatchObject({
+      active: true,
+      total: 100,
+      used: 100,
+      remaining: 0,
+    });
   });
 
   it("adds a warning when window usage failed but keeps balance data", () => {

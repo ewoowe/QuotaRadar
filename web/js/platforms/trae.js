@@ -22,11 +22,13 @@ const ICON_HTML = '<img class="platform-icon-img" src="/icons/trae.png" alt="" a
 const TRAE_USAGE_URL = "https://www.trae.cn/dashboard#usage";
 
 
-function eligiblePacks(snapshot) {
+function listPacks(snapshot) {
   const rawPacks = Array.isArray(snapshot?.packs) ? snapshot.packs : [];
   return rawPacks.filter(
     (pack) =>
-      (numberOrNull(pack.remaining) ?? 0) > 0 || (numberOrNull(pack.total) ?? 0) > 0,
+      numberOrNull(pack.total) !== null ||
+      numberOrNull(pack.remaining) !== null ||
+      numberOrNull(pack.used) !== null,
   );
 }
 
@@ -60,7 +62,7 @@ function renderTraeCard(snapshot, stale, runtime) {
 
   const balanceFootnote =
     total !== null && remaining !== null && used !== null
-      ? `当前套餐：${planName}。积分按 Trae 套餐与奖励规则扣减，剩余为 0 的批次可能不在页面展示。`
+      ? `当前套餐：${planName}。积分按 Trae 规则扣减，已用完或已过期积分包仍保留在明细中。`
       : remaining === null && total === null
         ? "Trae 暂未返回可用积分，请稍后刷新重试。"
         : "Trae 接口只返回了部分积分数据，请以官方用量页为准。";
@@ -85,7 +87,7 @@ function renderTraeCard(snapshot, stale, runtime) {
       }</p>`;
   }
 
-  const packsAll = eligiblePacks(snapshot);
+  const packsAll = listPacks(snapshot);
   const visibleLimit = Math.max(
     DEFAULT_PACK_PAGE_SIZE,
     numberOrNull(runtime.state.visibleCount) ?? DEFAULT_PACK_PAGE_SIZE,
@@ -104,17 +106,34 @@ function renderTraeCard(snapshot, stale, runtime) {
     packs.length > 0
       ? `<div class="trae-pack-list">${packs
           .map((pack) => {
+            const total = numberOrNull(pack.total);
+            const used = numberOrNull(pack.used);
+            const remaining = numberOrNull(pack.remaining);
+            const inactive = pack.active === false;
+            const exhausted =
+              total !== null &&
+              ((remaining !== null && remaining <= 0) ||
+                (used !== null && used >= total));
+            const statusLabel = exhausted ? "已用完" : inactive ? "已过期" : "";
+            const statusTone = exhausted ? "exhausted" : "muted";
             const expiresText = pack.expiresAt
               ? `到期 ${formatDateTime(pack.expiresAt)}`
               : "未返回到期时间";
             const productText = pack.productType ? ` · 类型 ${pack.productType}` : "";
-            return `<div class="trae-pack-row">
+            return `<div class="trae-pack-row${exhausted ? " is-exhausted" : ""}${inactive ? " is-inactive" : ""}">
               <div class="trae-pack-info">
-                <span class="trae-pack-name">${escapeHtml(pack.label || "Trae 积分包")}</span>
+                <div class="trae-pack-title-row">
+                  <span class="trae-pack-name">${escapeHtml(pack.label || "Trae 积分包")}</span>
+                  ${
+                    statusLabel
+                      ? `<span class="trae-pack-status trae-pack-status--${statusTone}">${statusLabel}</span>`
+                      : ""
+                  }
+                </div>
                 <span class="trae-pack-meta">${escapeHtml(expiresText + productText)}</span>
               </div>
               <div class="trae-pack-amount">
-                <strong>${escapeHtml(formatNumber(pack.remaining))} / ${escapeHtml(formatNumber(pack.total))}</strong>
+                <strong>${escapeHtml(formatNumber(remaining))} / ${escapeHtml(formatNumber(total))}</strong>
                 <span>剩余 / 总额（积分）</span>
               </div>
             </div>`;
@@ -151,7 +170,7 @@ function renderTraeCard(snapshot, stale, runtime) {
       ariaLabel: "Trae 积分包",
       title: "积分包 / 批次",
       description:
-        "按到期时间排序；默认展示前 6 个有余额的积分包，可点击「加载更多」查看全部，完整明细请前往官方用量页查看。",
+        "按到期时间排序；展示全部积分包（含已用完 / 已过期），默认显示前 6 个，可点击「加载更多」查看全部，完整明细请前往官方用量页查看。",
       chip: `${packsAll.length} 个积分包`,
       bodyHtml: packListHtml,
     }),
@@ -178,7 +197,7 @@ export default {
   },
   pageSize: DEFAULT_PACK_PAGE_SIZE,
   countLoadMoreItems(snapshot) {
-    return eligiblePacks(snapshot).length;
+    return listPacks(snapshot).length;
   },
   endpoints: {
     quota: "/api/trae/quota",

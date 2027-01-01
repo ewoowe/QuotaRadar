@@ -86,7 +86,7 @@ Playwright 浏览器采集只调用 WorkBuddy 网页本身使用的三个接口�
 - 首次登录：点击 Trae 标签页的「启动 Trae 扫码登录」，后端打开 `https://www.trae.cn/dashboard#usage` 并展示豆包 / 飞书 App 登录二维码；扫码成功后自动采集一次。
 - 登录态保存在 `.secrets/trae-profile/`（标记文件 `.secrets/trae-playwright-session.json`，会话 Cookie 另存为 `.secrets/trae-playwright-cookies.json`，权限 600），之后按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
 - 凭据管理：Trae 用量接口除了 Cookie 还需要页面请求头 `Cloud-IDE-JWT`，因此不使用粘贴 Cookie / API Key 的直连方式，改以扫码登录产生的本机浏览器 Profile 作为凭据；页面提供「清除凭据」按钮，可清理 `.secrets/trae-profile/`、登录标记、会话 Cookie 文件、二维码截图与内存快照并返回扫码登录页。登录态失效（`TRAE_AUTH_REQUIRED`）时同样会清空旧快照与登录标记并回到登录页，避免继续展示旧账户数据；重新扫码即可提供新的登录态。
-- 展示内容：剩余积分 / 总积分 / 已用积分、当前套餐名称与到期时间、近 30 天消耗（`query_user_usage_window`）以及当前积分包列表（来自 `user_current_entitlement_list`）。
+- 展示内容：剩余积分 / 总积分 / 已用积分、当前套餐名称与到期时间、近 30 天消耗（`query_user_usage_window`）以及积分包列表（来自 `user_current_entitlement_list`，包含已用完 / 已过期的积分包并标记状态；失效积分包只展示明细，不计入当前额度）。
 - 限制：Trae 个人用量接口属于网页私有接口（页面内 `Cloud-IDE-JWT` + Cookie），非官方公开 API，可能随平台改版失效；详细明细以官方页面为准。
 - 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `TRAE_PROFILE_DIR` 控制。
 

@@ -113,9 +113,7 @@ export function normalizeTraeSnapshot(
     const quota = asRecord(base.quota) ?? {};
     const usage = asRecord(pack.usage) ?? {};
     const entStatus = firstNumber(base.ent_status);
-    if (entStatus !== null && entStatus === 2) {
-      continue;
-    }
+    const active = entStatus !== 2;
 
     const limit = firstNumber(quota.credits_limit, base.credits_limit, pack.credits_limit);
     const used = firstNumber(usage.credits_amount, pack.used_credits_amount);
@@ -141,26 +139,31 @@ export function normalizeTraeSnapshot(
       used: used !== null ? roundCredits(used) : null,
       remaining,
       expiresAt,
+      active,
     };
     packs.push(parsedPack);
 
-    if (limit !== null) {
-      sumTotal += limit;
-      hasTotal = true;
-    }
-    if (used !== null) {
-      sumUsed += used;
-      hasUsed = true;
-    }
-    if (remaining !== null) {
-      sumRemaining += remaining;
-      hasRemaining = true;
-    }
+    // Inactive packs (ent_status === 2) are kept in the detail list so used-up
+    // and expired packs remain visible, but they must not affect current quota.
+    if (active) {
+      if (limit !== null) {
+        sumTotal += limit;
+        hasTotal = true;
+      }
+      if (used !== null) {
+        sumUsed += used;
+        hasUsed = true;
+      }
+      if (remaining !== null) {
+        sumRemaining += remaining;
+        hasRemaining = true;
+      }
 
-    const score = limit ?? -1;
-    if (score > primaryScore) {
-      primaryScore = score;
-      primaryPack = parsedPack;
+      const score = limit ?? -1;
+      if (score > primaryScore) {
+        primaryScore = score;
+        primaryPack = parsedPack;
+      }
     }
   }
 
