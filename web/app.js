@@ -129,9 +129,18 @@ const state = {
   antdigitalFormError: null,
   antdigitalUnavailable: false,
   antdigitalStatusRefreshing: false,
+  qiniuEnvelope: null,
+  qiniuLoading: false,
+  qiniuRequestError: null,
+  qiniuStatus: null,
+  qiniuAction: null,
+  qiniuFormError: null,
+  qiniuUnavailable: false,
+  qiniuStatusRefreshing: false,
   workbuddyBusy: false,
   deepseekBusy: false,
   antdigitalBusy: false,
+  qiniuBusy: false,
   traeBusy: false,
   qoderBusy: false,
   doubaoBusy: false,
@@ -148,6 +157,7 @@ const elements = {
   doubaoPanel: document.getElementById("doubao-work-panel"),
   loomyPanel: document.getElementById("loomy-panel"),
   antdigitalPanel: document.getElementById("antdigital-panel"),
+  qiniuPanel: document.getElementById("qiniu-panel"),
   playwrightPanel: document.getElementById("playwright-panel"),
   themePicker: document.getElementById("theme-picker"),
   themeButton: document.getElementById("theme-picker-button"),
@@ -164,6 +174,7 @@ const elements = {
   tabStatusDoubao: document.getElementById("platform-status-doubao-work"),
   tabStatusLoomy: document.getElementById("platform-status-loomy"),
   tabStatusAntdigital: document.getElementById("platform-status-antdigital"),
+  tabStatusQiniu: document.getElementById("platform-status-qiniu"),
 };
 
 function escapeHtml(value) {
@@ -715,6 +726,47 @@ function updateAntDigitalLastChecked() {
   }
 }
 
+function updateQiniuLastChecked() {
+  if (state.qiniuBusy || state.qiniuAction === "login") {
+    elements.lastChecked.textContent = "正在同步七牛云资源包…";
+    return;
+  }
+  if (
+    state.qiniuStatus?.loginActive === true ||
+    state.qiniuStatus?.loginState === "waiting_login" ||
+    state.qiniuStatus?.loginState === "starting"
+  ) {
+    elements.lastChecked.textContent = "等待微信扫码登录七牛云";
+    return;
+  }
+
+  const envelope = state.qiniuEnvelope;
+  if (!envelope) {
+    elements.lastChecked.textContent = state.qiniuRequestError ? "无法连接服务" : "等待首次同步";
+    return;
+  }
+
+  if (state.qiniuRequestError) {
+    elements.lastChecked.textContent = `刷新失败 · 上次成功 ${formatDateTime(envelope.snapshot?.fetchedAt)}`;
+    return;
+  }
+
+  switch (envelope.status) {
+    case "ok":
+      elements.lastChecked.textContent = `七牛云网页会话 · ${formatDateTime(envelope.snapshot?.fetchedAt)}`;
+      break;
+    case "not_configured":
+      elements.lastChecked.textContent = "等待登录七牛云";
+      break;
+    case "auth_required":
+      elements.lastChecked.textContent = `七牛云登录失效 · ${formatDateTime(envelope.checkedAt)}`;
+      break;
+    default:
+      elements.lastChecked.textContent = `检查失败 · ${formatDateTime(envelope.checkedAt)}`;
+      break;
+  }
+}
+
 function updateTraeLastChecked() {
   if (state.traeBusy || state.traeAction === "sync") {
     elements.lastChecked.textContent = "正在同步 Trae 积分…";
@@ -897,6 +949,8 @@ function updateLastChecked() {
     updateLoomyLastChecked();
   } else if (state.activePlatform === "antdigital") {
     updateAntDigitalLastChecked();
+  } else if (state.activePlatform === "qiniu") {
+    updateQiniuLastChecked();
   } else {
     updateWorkBuddyLastChecked();
   }
@@ -1030,7 +1084,8 @@ function normalizePlatform(value) {
     value === "qoder" ||
     value === "doubao-work" ||
     value === "loomy" ||
-    value === "antdigital"
+    value === "antdigital" ||
+    value === "qiniu"
   ) {
     return value;
   }
@@ -1305,6 +1360,41 @@ function updatePlatformTabStatus() {
     }
   }
   setSingleStatusClass(elements.tabStatusAntdigital, antdigitalTarget);
+
+  const qiniuStatus = state.qiniuStatus;
+  const qiniuLoginActive =
+    qiniuStatus?.loginActive === true ||
+    qiniuStatus?.loginState === "starting" ||
+    qiniuStatus?.loginState === "waiting_login";
+  let qiniuTarget = "";
+  if (
+    state.qiniuBusy ||
+    state.qiniuAction === "sync" ||
+    state.qiniuAction === "login" ||
+    qiniuLoginActive
+  ) {
+    qiniuTarget = "is-syncing";
+  } else if (state.qiniuRequestError) {
+    qiniuTarget = "is-error";
+  } else if (state.qiniuEnvelope) {
+    if (state.qiniuEnvelope.status === "ok" && !state.qiniuEnvelope.stale) {
+      const statusExpired =
+        qiniuStatus &&
+        qiniuStatus.loggedIn !== true &&
+        (qiniuStatus.loginState === "expired" ||
+          Boolean(qiniuStatus.error) ||
+          Boolean(qiniuStatus.lastError));
+      qiniuTarget = statusExpired ? "is-warn" : "is-ok";
+    } else if (
+      state.qiniuEnvelope.status === "ok" ||
+      state.qiniuEnvelope.status === "not_configured"
+    ) {
+      qiniuTarget = "is-warn";
+    } else {
+      qiniuTarget = "is-error";
+    }
+  }
+  setSingleStatusClass(elements.tabStatusQiniu, qiniuTarget);
 }
 
 function applyPlatformUi() {
@@ -1351,7 +1441,9 @@ function updateHeaderLoadingUi() {
             ? state.loomyBusy || state.loomyAction === "sync"
             : state.activePlatform === "antdigital"
               ? state.antdigitalBusy || Boolean(state.antdigitalAction)
-              : state.workbuddyBusy || Boolean(state.workbuddyAction);
+              : state.activePlatform === "qiniu"
+                ? state.qiniuBusy || Boolean(state.qiniuAction)
+                : state.workbuddyBusy || Boolean(state.workbuddyAction);
   elements.refreshButton.disabled = busy;
   elements.refreshButton.classList.toggle("is-loading", busy);
   elements.refreshLabel.textContent = busy ? "同步中…" : "刷新额度";
@@ -2891,6 +2983,1030 @@ async function runAntDigitalSync() {
   }
 }
 
+const QINIU_RESPACK_URL = "https://portal.qiniu.com/financial/orders/respack-mgr/all";
+const QINIU_STATUS_LABELS = {
+  UNUSED: "未开始",
+  IN_USE: "使用中",
+  EXHAUSTED: "已用完",
+  EXPIRED: "已过期",
+};
+const QINIU_POLICY_LABELS = {
+  CARRY_OVER_POLICY_BIND_TO_END: "按月分配可结转",
+  CARRY_OVER_POLICY_NO_CARRY_OVER: "按月分配不可结转",
+  CARRY_OVER_POLICY_NO_CARRY_OVER_TO_BIND_END: "一次性分配",
+};
+
+function qiniuPolicyLabel(policy) {
+  if (typeof policy !== "string" || policy.trim() === "") {
+    return null;
+  }
+  return QINIU_POLICY_LABELS[policy.trim()] || policy.trim();
+}
+
+function renderQiniuSetupPanel(message, tone = "setup") {
+  const isAuth = tone === "auth";
+  const icon = isAuth ? ICONS.shield : ICONS.key;
+  const iconClass = isAuth
+    ? "state-icon state-icon--warm"
+    : "state-icon qiniu-state-icon";
+  const title = isAuth ? "七牛云登录需要更新" : "接入七牛云（财务资源包）";
+  const description = isAuth
+    ? `${escapeHtml(message || "七牛云登录态无效或已过期。")} 请重新微信扫码登录，或复制新的 Cookie 请求头粘贴到下方。`
+    : `${escapeHtml(message || "尚未登录七牛云。")} 七牛云控制台财务中心的资源包管理页面没有公开的余量 API，QuotaRadar 支持微信扫码登录（后端 Playwright 持久化会话）或粘贴控制台 Cookie 直连读取资源包清单、有效期与当月资源包用量。`;
+
+  return `<section class="panel state-panel qiniu-setup-panel" aria-label="配置七牛云登录">
+    <div class="state-head">
+      <span class="${iconClass}" aria-hidden="true">${icon}</span>
+      <div>
+        <h2 class="state-title">${title}</h2>
+        <p class="state-desc">${description}</p>
+      </div>
+    </div>
+    <ol class="steps">
+      <li class="step">
+        <span class="step-index">1</span>
+        <div class="step-body"><p>点击下方「启动七牛云扫码登录」，后台会打开 <a class="code-inline ds-inline-link" href="${QINIU_RESPACK_URL}" target="_blank" rel="noopener noreferrer">portal.qiniu.com/financial/orders/respack-mgr/all</a> 并跳转到七牛云 SSO 登录页。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">2</span>
+        <div class="step-body"><p>登录页默认展示账号密码登录；无头模式会自动切换到<strong>微信登录</strong>并展示二维码，用微信扫一扫确认即可。如需使用账号密码 / 短信验证码登录，请设置 <span class="code-inline">PLAYWRIGHT_HEADLESS=false</span> 打开可见浏览器窗口操作。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">3</span>
+        <div class="step-body"><p>登录成功后自动采集资源包余量、当月资源包用量与资源包明细，并按间隔自动更新；登录态保存在本机 <span class="code-inline">.secrets/qiniu-profile</span>，之后也可以点击「立即采集」。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">4</span>
+        <div class="step-body"><p>备用 Cookie 直连：在自己的浏览器登录七牛云控制台并打开资源包页面，打开开发者工具 <strong>Network</strong>，从发往 <span class="code-inline">portal.qiniu.com</span> 的接口请求（如 <span class="code-inline">/api/proxy/finance/janus/api/proxy/respack/v1/respack/list</span> 或 <span class="code-inline">month-overview</span>）的 Request Headers 复制完整 <strong>Cookie</strong>，粘贴到下方输入框点击「保存并采集」。Cookie 无效或过期时会返回本页，点击「清除凭据」可删除本机 Cookie 与浏览器会话后重新登录或粘贴。</p></div>
+      </li>
+    </ol>
+    ${buildCookieForm(
+      "qiniu",
+      "粘贴 portal.qiniu.com 请求头里的完整 Cookie（可带 Cookie: 前缀，或每行一对 key=value）",
+      "保存后后端会先清理旧 Playwright 会话，再写入 .secrets/qiniu.cookie（权限 600）并立即调用资源包列表与当月用量接口采集一次；Cookie 无效时会回到本页。若设置了环境变量 QINIU_COOKIE，在页面保存或清除后以页面操作为准（服务重启后恢复环境变量优先）。",
+      state.qiniuFormError,
+    )}
+    <p class="state-note">${ICONS.info}<span>登录态只保存在本机 <span class="code-inline">.secrets/qiniu-profile</span> 或 <span class="code-inline">.secrets/qiniu.cookie</span>，不会上传 Cookie。七牛云财务资源包与当月用量接口属于网页私有接口，非官方公开 API，请仅在本机个人账户使用；资源包与用量以 <a class="ds-inline-link" href="${QINIU_RESPACK_URL}" target="_blank" rel="noopener noreferrer">七牛云财务中心资源包页面</a> 为准。</span></p>
+    <div class="state-actions">
+      <button class="btn btn-primary btn-sm" type="button" data-action="qiniu-login"${state.qiniuAction ? " disabled" : ""}>${ICONS.refresh}<span>${isAuth ? "重新扫码登录" : "启动七牛云扫码登录"}</span></button>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="qiniu-refresh"${state.qiniuAction ? " disabled" : ""}>${ICONS.refresh}<span>重新检测</span></button>
+    </div>
+  </section>`;
+}
+
+function buildQiniuWaitingBody(status) {
+  const starting =
+    state.qiniuAction === "login" || status.loginState === "starting";
+  const hasShot =
+    status.hasScreenshot === true &&
+    status.screenshotVersion !== null &&
+    status.screenshotVersion !== undefined;
+
+  if (starting && !hasShot) {
+    return `<div class="pw-loading-block">
+      <span class="pw-spinner pw-spinner--lg" aria-hidden="true"></span>
+      <div>
+        <strong>正在启动浏览器并加载七牛云登录页…</strong>
+        <p>首次加载登录页并切换到微信登录二维码可能需要十几秒，请稍候。</p>
+      </div>
+    </div>`;
+  }
+
+  const disabledAttr = state.qiniuAction ? " disabled" : "";
+  const message = status.message || "请使用微信扫描二维码完成登录。";
+  const shotBlock = hasShot
+    ? `<div class="pw-qr-card">
+        <img class="pw-qr-image qiniu-qr-image" src="/api/qiniu/playwright/login/screenshot?v=${encodeURIComponent(String(status.screenshotVersion))}" alt="七牛云微信登录二维码" width="270" height="270" />
+        <span class="pw-qr-caption">${status.headless ? "微信扫码登录二维码" : "登录页截图 · 有头模式请直接在浏览器窗口登录"}</span>
+      </div>`
+    : "";
+
+  return `<div class="pw-qr-layout${hasShot ? "" : " pw-qr-layout--empty"}">
+    ${shotBlock}
+    <div class="pw-qr-info">
+      <h3 class="pw-subtitle">${starting ? "正在准备登录二维码…" : "使用微信扫码登录七牛云"}</h3>
+      <p class="pw-text">${escapeHtml(message)}</p>
+      <ul class="pw-tips">
+        <li>打开微信扫一扫，扫描二维码并在手机上确认登录；登录成功后会自动跳回七牛云控制台资源包页面</li>
+        <li>无头模式会自动切换到「微信登录」并展示扫码二维码；如需账号密码或短信验证码登录，请设置 <span class="code-inline">PLAYWRIGHT_HEADLESS=false</span> 打开可见浏览器窗口，或点击「刷新登录页」重新加载</li>
+        <li>登录成功后会自动采集资源包余量、当月资源包用量与资源包明细并刷新看板；登录态保存在本机浏览器配置目录</li>
+      </ul>
+      <div class="pw-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-action="qiniu-refresh-qr"${disabledAttr}>刷新登录页</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="qiniu-cancel-login"${disabledAttr}>取消登录</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function buildQiniuActionPanel(status) {
+  if (!status) {
+    return "";
+  }
+  const loggedIn = status.loggedIn === true;
+
+  if (!loggedIn) {
+    const hasError =
+      status.error ||
+      status.lastError ||
+      status.loginState === "error" ||
+      status.loginState === "expired";
+    if (!hasError) {
+      return "";
+    }
+    const errorText =
+      status.error || status.lastError || "七牛云登录态已失效，请重新登录。";
+    return `<section class="panel pw-panel trae-pw-panel trae-action-panel" aria-label="七牛云登录状态">
+      <div class="pw-head">
+        <div class="pw-id">
+          <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+          <div>
+            <div class="pw-title-row"><h2 class="pw-title">七牛云浏览器采集</h2>${pwBadge("warn", "需要登录")}</div>
+            <p class="pw-desc">登录态已失效或需要更新，重新扫码登录或粘贴新的 Cookie 后会自动采集最新资源包与当月用量。</p>
+          </div>
+        </div>
+      </div>
+      <div class="pw-state-layout">
+        <div class="pw-state-info">
+          <p class="pw-state-title">等待重新登录</p>
+          <p class="pw-error">${escapeHtml(errorText)}</p>
+        </div>
+        <div class="pw-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-action="qiniu-login"${state.qiniuAction ? " disabled" : ""}>重新扫码登录</button>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  const pollSeconds = Number.isFinite(status.pollSeconds) ? status.pollSeconds : 0;
+  const pollLabel = pollSeconds > 0 ? `每 ${pollSeconds} 秒自动采集` : "自动采集已关闭";
+  const busy =
+    state.qiniuAction !== null || status.syncing === true || state.qiniuLoading;
+  const errorText = status.lastError || status.error || "";
+  const lastSyncText = status.lastSyncAt
+    ? `上次采集：${formatDateTime(status.lastSyncAt)}`
+    : "尚未记录采集时间";
+
+  return `<section class="panel pw-panel trae-pw-panel trae-action-panel" aria-label="七牛云浏览器采集状态">
+    <div class="pw-head">
+      <div class="pw-id">
+        <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+        <div>
+          <div class="pw-title-row">
+            <h2 class="pw-title">七牛云浏览器采集</h2>
+            ${pwBadge(status.lastError ? "warn" : "ok", status.lastError ? "已登录 · 采集异常" : busy ? "正在采集" : "已登录")}
+          </div>
+          <p class="pw-desc">登录态保存在本机 <span class="code-inline">.secrets/qiniu-profile</span>（${status.headless ? "无头模式" : "有头模式"}）或 <span class="code-inline">.secrets/qiniu.cookie</span>，不会上传 Cookie。</p>
+        </div>
+      </div>
+      <span class="pw-poll">${escapeHtml(pollLabel)} · ${status.headless ? "无头模式" : "有头模式"}</span>
+    </div>
+    <div class="pw-state-layout">
+      <div class="pw-state-info">
+        <p class="pw-state-title">已登录七牛云</p>
+        <p class="pw-text">${escapeHtml(lastSyncText)} · ${
+          pollSeconds > 0
+            ? `后台每 ${pollSeconds} 秒自动采集一次`
+            : "自动采集已关闭，可点击「立即采集」手动获取"
+        }。</p>
+        ${errorText ? `<p class="pw-error">${escapeHtml(errorText)}</p>` : ""}
+      </div>
+      <div class="pw-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-action="qiniu-sync"${busy ? " disabled" : ""}>${ICONS.refresh}<span>${busy ? "采集中…" : "立即采集"}</span></button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="qiniu-relogin"${state.qiniuAction ? " disabled" : ""}>重新登录</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="qiniu-clear-cookie"${state.qiniuAction ? " disabled" : ""}>清除凭据</button>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderQiniuErrorPanel(message) {
+  return `<section class="panel state-panel qiniu-setup-panel" aria-label="七牛云资源包查询失败">
+    <div class="state-head">
+      <span class="state-icon state-icon--danger" aria-hidden="true">${ICONS.alert}</span>
+      <div>
+        <h2 class="state-title">暂时无法获取七牛云资源包</h2>
+        <p class="state-desc">${escapeHtml(message || "请稍后重试。")}</p>
+      </div>
+    </div>
+    <div class="state-actions">
+      <button class="btn btn-primary btn-sm" type="button" data-action="qiniu-refresh"${state.qiniuAction ? " disabled" : ""}>${ICONS.refresh}<span>重新检测</span></button>
+    </div>
+  </section>`;
+}
+
+function renderQiniuPackageRow(pkg) {
+  const status = typeof pkg.status === "string" ? pkg.status.toUpperCase() : "";
+  const statusLabel = QINIU_STATUS_LABELS[status] || pkg.statusLabel || status || "状态未知";
+  const statusTone =
+    status === "IN_USE"
+      ? "active"
+      : status === "UNUSED"
+        ? "pending"
+        : status === "EXHAUSTED"
+          ? "exhausted"
+          : "muted";
+  const unit = typeof pkg.unit === "string" ? pkg.unit : "";
+  const total = numberOrNull(pkg.total);
+  const remaining = numberOrNull(pkg.remaining);
+  const used =
+    numberOrNull(pkg.used) ??
+    (total !== null && remaining !== null ? Math.max(0, total - remaining) : null);
+  const percent =
+    total !== null && total > 0 && used !== null
+      ? Math.min(100, Math.max(0, (used / total) * 100))
+      : null;
+
+  const metaParts = [];
+  if (typeof pkg.itemName === "string" && pkg.itemName.trim() !== "") {
+    metaParts.push(pkg.itemName.trim());
+  }
+  if (typeof pkg.zoneName === "string" && pkg.zoneName.trim() !== "") {
+    metaParts.push(pkg.zoneName.trim());
+  }
+  if (typeof pkg.availableTime === "string" && pkg.availableTime.trim() !== "") {
+    metaParts.push(`时段 ${pkg.availableTime.trim()}`);
+  }
+  if (typeof pkg.expiresAt === "string" && pkg.expiresAt.trim() !== "") {
+    metaParts.push(`到期 ${formatDateTime(pkg.expiresAt)}`);
+  } else if (typeof pkg.expiresAt === "string") {
+    metaParts.push("到期时间未知");
+  }
+  const policyLabel = qiniuPolicyLabel(pkg.policy);
+  if (policyLabel) {
+    metaParts.push(policyLabel);
+  }
+  if (typeof pkg.orderHash === "string" && pkg.orderHash.trim() !== "") {
+    metaParts.push(`订单 ${pkg.orderHash.trim()}`);
+  }
+
+  const meterHtml =
+    percent !== null
+      ? `<div class="qiniu-pack-meter" aria-hidden="true"><span style="width:${percent.toFixed(2)}%"></span></div>`
+      : "";
+  const usageText = `已用 ${formatNumber(used)}${unit}${total !== null ? ` / 总量 ${formatNumber(total)}${unit}` : ""}`;
+  const quantitySuffix = numberOrNull(pkg.quantity) > 1 ? ` × ${formatNumber(pkg.quantity)}` : "";
+  const remainingUnit = unit ? `剩余 ${unit}` : "剩余";
+
+  return `<div class="trae-pack-row qiniu-pack-row">
+    <div class="trae-pack-info">
+      <div class="qiniu-pack-title">
+        <span class="trae-pack-name">${escapeHtml((pkg.label || "七牛云资源包") + quantitySuffix)}</span>
+        <span class="qiniu-status qiniu-status--${statusTone}">${escapeHtml(statusLabel)}</span>
+      </div>
+      <span class="trae-pack-meta">${escapeHtml(metaParts.length > 0 ? metaParts.join(" · ") : "未返回资源包类型、区域与有效期信息")}</span>
+      ${meterHtml}
+      <span class="trae-pack-meta">${escapeHtml(usageText)}</span>
+    </div>
+    <div class="trae-pack-amount">
+      <strong>${escapeHtml(formatNumber(remaining))}</strong>
+      <span>${escapeHtml(remainingUnit)}</span>
+    </div>
+  </div>`;
+}
+
+function renderQiniuMonthRow(item) {
+  const unit = typeof item.unit === "string" ? item.unit : "";
+  const metaParts = [];
+  if (typeof item.zoneName === "string" && item.zoneName.trim() !== "") {
+    metaParts.push(item.zoneName.trim());
+  }
+  if (typeof item.availableTime === "string" && item.availableTime.trim() !== "") {
+    metaParts.push(`时段 ${item.availableTime.trim()}`);
+  }
+  const meta = metaParts.length > 0 ? metaParts.join(" · ") : "全部区域 / 时段";
+  return `<div class="qiniu-month-row">
+    <div class="qiniu-month-head">
+      <strong>${escapeHtml(item.itemName || "资源项")}</strong>
+      <span class="trae-pack-meta">${escapeHtml(meta)}</span>
+    </div>
+    <div class="qiniu-month-stats">
+      <div><span>累计结余</span><strong>${escapeHtml(formatNumber(item.totalSurplus))}${escapeHtml(unit)}</strong></div>
+      <div><span>本月已用</span><strong>${escapeHtml(formatNumber(item.monthUsed))}${escapeHtml(unit)}</strong></div>
+      <div><span>本月剩余</span><strong>${escapeHtml(formatNumber(item.monthRemain))}${escapeHtml(unit)}</strong></div>
+    </div>
+  </div>`;
+}
+
+function renderQiniuCard(snapshot, stale) {
+  const bucket = snapshot.bucket ?? {};
+  const unit = typeof snapshot.primaryUnit === "string" && snapshot.primaryUnit.trim() !== ""
+    ? snapshot.primaryUnit.trim()
+    : typeof bucket.unit === "string" && bucket.unit.trim() !== ""
+      ? bucket.unit.trim()
+      : "资源包";
+  const total = numberOrNull(bucket.limit) ?? 0;
+  const used = numberOrNull(bucket.used) ?? 0;
+  const remaining = numberOrNull(bucket.remaining) ?? 0;
+  const percent = computePercent(used, total);
+  const isLow = percent !== null && percent >= 85;
+  const packs = Array.isArray(snapshot.packs) ? snapshot.packs : [];
+  const monthOverview = Array.isArray(snapshot.monthOverview) ? snapshot.monthOverview : [];
+  const totalPacks = numberOrNull(snapshot.totalPacks) ?? packs.length;
+  const activePacks = numberOrNull(snapshot.activePacks) ?? 0;
+  const inUsePacks = numberOrNull(snapshot.inUsePacks) ?? 0;
+  const expiringSoonPacks = numberOrNull(snapshot.expiringSoonPacks) ?? 0;
+  const confidenceLabel = CONFIDENCE_LABELS[bucket.confidence] ?? "接口原值";
+
+  const badges = [
+    `<span class="badge badge--blue">${escapeHtml(SOURCE_LABELS[bucket.source] ?? "网页会话")}</span>`,
+    `<span class="badge ${bucket.confidence === "exact" ? "badge--violet" : "badge--neutral"}">${escapeHtml(confidenceLabel)}</span>`,
+  ];
+  if (stale) {
+    badges.push('<span class="badge badge--stale">上次成功数据</span>');
+  }
+
+  let meterHtml = "";
+  if (percent !== null && total > 0) {
+    meterHtml = `<div class="meter" role="progressbar" aria-label="七牛云${escapeHtml(unit)} 资源包使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${escapeHtml(percentText(percent))}"><span class="meter-fill${isLow ? " is-low" : ""}" style="width:${percent.toFixed(2)}%"></span></div>
+      <div class="meter-legend"><span>已用 ${escapeHtml(formatNumber(used))} ${escapeHtml(unit)}</span><span>有效资源包总量 ${escapeHtml(formatNumber(total))} ${escapeHtml(unit)} · 已用 ${escapeHtml(percentText(percent))}%</span></div>`;
+  }
+
+  const splitHtml = `<div class="qiniu-split">
+    <div><span>资源包总量</span><strong>${escapeHtml(formatNumber(total))} ${escapeHtml(unit)}</strong></div>
+    <div><span>累计已用</span><strong>${escapeHtml(formatNumber(used))} ${escapeHtml(unit)}</strong></div>
+    <div><span>资源包数量</span><strong>${escapeHtml(formatNumber(totalPacks))} 个</strong></div>
+  </div>`;
+
+  const balanceFootnote =
+    packs.length > 0
+      ? `可用余量为所有有效资源包（使用中 / 未开始）按「${unit}」汇总的剩余量；不同计量单位不会跨单位相加，实际可用量以七牛云控制台为准。`
+      : "七牛云账号当前没有可展示的资源包记录；如刚购买资源包，请稍后刷新或前往控制台确认。";
+
+  const insightHtml = `<p class="insight-label">有效资源包</p>
+    <div class="expiry-amount"><strong>${escapeHtml(formatNumber(activePacks))} 个</strong></div>
+    <p class="expiry-reason">使用中 ${escapeHtml(formatNumber(inUsePacks))} 个 · 30 天内到期 ${escapeHtml(formatNumber(expiringSoonPacks))} 个</p>
+    <div class="countdown">${ICONS.calendar}<span>财务中心 · 共 ${escapeHtml(formatNumber(totalPacks))} 个资源包</span></div>`;
+
+  const packListHtml =
+    packs.length > 0
+      ? `<div class="trae-pack-list">${packs.map(renderQiniuPackageRow).join("")}</div>`
+      : `<p class="trae-pack-meta">当前账号没有返回可展示的资源包记录。</p>`;
+
+  const monthListHtml =
+    monthOverview.length > 0
+      ? `<div class="qiniu-month-list">${monthOverview.map(renderQiniuMonthRow).join("")}</div>`
+      : `<p class="trae-pack-meta">当前账号没有返回当月资源包用量记录。</p>`;
+
+  const warnings = Array.isArray(snapshot.warnings) ? snapshot.warnings : [];
+  const warningsHtml = warnings.length
+    ? `<div class="banners" style="margin-top: 14px">${warnings
+        .map((warning) => renderBanner("warning", "数据提示", warning))
+        .join("")}</div>`
+    : "";
+
+  return `<section class="panel quota-card trae-card qiniu-card${stale ? " is-stale" : ""}" aria-label="七牛云资源包余量与当月用量">
+    <div class="platform-head">
+      <div class="platform-id">
+        <span class="platform-logo qiniu-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M6.4 17.8h10.9a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.15 9.2a4.35 4.35 0 0 0 .25 8.6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.2 14.4h5.6M12 11.6v5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </span>
+        <div>
+          <div class="platform-title-row">
+            <h2 class="platform-title">七牛云</h2>
+            <span class="platform-tag">财务中心</span>
+            <span class="platform-tag tag-qiniu">资源包</span>
+          </div>
+          <p class="platform-sub">财务中心 · 资源包余量与当月用量</p>
+        </div>
+      </div>
+      <div class="platform-status">
+        <span class="status-dot${stale ? " is-stale" : ""}" aria-hidden="true"></span>
+        <span>${stale ? "上次同步" : "已同步"}</span>
+        <span aria-hidden="true">·</span>
+        <span>${escapeHtml(formatDateTime(snapshot.fetchedAt))}</span>
+      </div>
+    </div>
+
+    <div class="metric-grid">
+      <div class="balance-card">
+        <div class="metric-label-row">
+          <p class="metric-label">可用资源包余量</p>
+          <div class="badge-row">${badges.join("")}</div>
+        </div>
+        <div class="balance-line">
+          <span class="balance-value${isLow ? " is-low" : ""}">${escapeHtml(formatNumber(remaining))}</span>
+          <span class="balance-unit">${escapeHtml(unit)}</span>
+        </div>
+        ${meterHtml}
+        ${splitHtml}
+        <p class="balance-footnote">${escapeHtml(balanceFootnote)}</p>
+      </div>
+      <aside class="insight-card" aria-label="七牛云资源包状态">
+        ${insightHtml}
+      </aside>
+    </div>
+
+    <section class="breakdown" aria-label="七牛云当月资源包用量">
+      <div class="section-head">
+        <div>
+          <h3 class="section-title">当月资源包用量</h3>
+          <p class="section-sub">按资源项与区域汇总累计结余、本月已用与本月剩余；接口暂不可用时会在此处给出提示。</p>
+        </div>
+        <span class="chip">${escapeHtml(String(monthOverview.length))} 项</span>
+      </div>
+      ${monthListHtml}
+    </section>
+
+    <section class="breakdown" aria-label="七牛云资源包明细">
+      <div class="section-head">
+        <div>
+          <h3 class="section-title">资源包明细</h3>
+          <p class="section-sub">列出每个资源包的总量、已用与剩余量，以及资源类型、区域、可用时段、有效期、分配方式与订单号。</p>
+        </div>
+        <span class="chip">${escapeHtml(String(packs.length))} 个资源包</span>
+      </div>
+      ${packListHtml}
+    </section>
+    ${warningsHtml}
+
+    <p class="source-note">${escapeHtml(snapshot.sourceNote || "")}。<a class="ds-usage-link" href="${QINIU_RESPACK_URL}" target="_blank" rel="noopener noreferrer">在七牛云财务中心查看资源包 ↗</a></p>
+  </section>`;
+}
+
+function renderQiniu() {
+  const root = elements.qiniuPanel;
+  updatePlatformTabStatus();
+  if (!root) {
+    return;
+  }
+
+  const envelope = state.qiniuEnvelope;
+  const status = state.qiniuStatus;
+  const banners = [];
+
+  const loginWaiting = Boolean(
+    status &&
+      (status.loginActive === true ||
+        status.loginState === "starting" ||
+        status.loginState === "waiting_login"),
+  );
+  if (loginWaiting) {
+    setHtmlIfChanged(
+      root,
+      `<section class="panel pw-panel qiniu-pw-panel" aria-label="七牛云扫码登录">
+        <div class="pw-head">
+          <div class="pw-id">
+            <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+            <div>
+              <div class="pw-title-row">
+                <h2 class="pw-title">七牛云扫码登录</h2>
+                ${pwBadge("info", status.loginState === "starting" ? "正在启动" : "等待扫码")}
+              </div>
+              <p class="pw-desc">正在使用后端 Playwright 加载 <span class="code-inline">portal.qiniu.com/financial/orders/respack-mgr/all</span>，登录态只会保存在本机 <span class="code-inline">.secrets/qiniu-profile</span>。</p>
+            </div>
+          </div>
+          <span class="pw-poll">${status.headless ? "无头模式" : "有头模式"}</span>
+        </div>
+        ${buildQiniuWaitingBody(status)}
+      </section>`,
+    );
+    return;
+  }
+
+  const actionPanelHtml = () => buildQiniuActionPanel(status);
+  const credentialBarHtml = renderCredentialActions(
+    "qiniu-clear-cookie",
+    "已保存本机七牛云凭据（Cookie 或浏览器会话）。清除后会删除 Cookie 文件、浏览器 Profile 与缓存并返回登录/接入页。",
+    Boolean(state.qiniuAction),
+  );
+
+  if (!envelope) {
+    if (state.qiniuRequestError) {
+      banners.push(
+        renderBanner("danger", "无法连接 QuotaRadar 服务", state.qiniuRequestError),
+      );
+      setHtmlIfChanged(
+        root,
+        `<div class="banners">${banners.join("")}</div>${renderQiniuErrorPanel(state.qiniuRequestError)}${actionPanelHtml() || credentialBarHtml}`,
+      );
+    } else {
+      setHtmlIfChanged(
+        root,
+        `<section class="panel loading-panel" aria-label="正在加载七牛云资源包">
+        <div class="skeleton skeleton-title"></div>
+        <div class="skeleton skeleton-row" style="height: 120px"></div>
+      </section>`,
+      );
+    }
+    return;
+  }
+
+  const errorMessage = envelope.error?.message ?? "";
+  const snapshot =
+    envelope.snapshot && envelope.snapshot.provider === "qiniu"
+      ? envelope.snapshot
+      : null;
+
+  if (state.qiniuRequestError) {
+    banners.push(
+      renderBanner(
+        "danger",
+        "七牛云刷新失败",
+        snapshot
+          ? `${state.qiniuRequestError} 下面展示的是上次成功同步的数据。`
+          : state.qiniuRequestError,
+      ),
+    );
+  }
+
+  let bodyHtml = "";
+  if (envelope.status === "ok" && snapshot) {
+    const stale = Boolean(envelope.stale);
+    const statusInvalid =
+      status &&
+      status.loggedIn !== true &&
+      (status.loginState === "expired" ||
+        Boolean(status.error) ||
+        Boolean(status.lastError));
+    if (stale) {
+      banners.push(
+        renderBanner(
+          "warning",
+          "七牛云数据已过期",
+          `请点击右上角「刷新额度」重新查询七牛云资源包接口；下面展示的是 ${formatDateTime(snapshot.fetchedAt)} 的数据。`,
+        ),
+      );
+    }
+    if (statusInvalid) {
+      banners.push(
+        renderBanner(
+          "warning",
+          "七牛云登录态需要更新",
+          `${status.error || status.lastError || "登录态已失效或过期。"} 请重新扫码登录，或粘贴新的 Cookie。`,
+        ),
+      );
+    }
+    bodyHtml =
+      renderQiniuCard(snapshot, stale) +
+      (statusInvalid
+        ? renderQiniuSetupPanel(
+            status.error || status.lastError || "登录态已失效或过期。",
+            "auth",
+          ) + actionPanelHtml()
+        : actionPanelHtml() || credentialBarHtml);
+  } else if (envelope.status === "not_configured") {
+    if (status && status.loggedIn === true) {
+      bodyHtml = `<section class="panel state-panel qiniu-setup-panel" aria-label="七牛云已登录">
+        <div class="state-head">
+          <span class="state-icon qiniu-state-icon" aria-hidden="true">${ICONS.monitor}</span>
+          <div>
+            <h2 class="state-title">已登录七牛云</h2>
+            <p class="state-desc">${escapeHtml(errorMessage || "浏览器会话已登录，正在等待首次采集。")} 点击「立即采集」获取最新资源包余量、当月用量与明细。</p>
+          </div>
+        </div>
+      </section>${actionPanelHtml()}`;
+    } else {
+      const collectorAuth =
+        status &&
+        status.loggedIn !== true &&
+        (status.loginState === "expired" ||
+          status.loginState === "error" ||
+          Boolean(status.error) ||
+          Boolean(status.lastError));
+      bodyHtml =
+        renderQiniuSetupPanel(
+          collectorAuth
+            ? status.error || status.lastError || errorMessage
+            : errorMessage,
+          collectorAuth ? "auth" : "setup",
+        ) + actionPanelHtml();
+    }
+  } else if (envelope.status === "auth_required") {
+    bodyHtml =
+      renderQiniuSetupPanel(errorMessage, "auth") + actionPanelHtml();
+  } else if (envelope.status === "error" && snapshot) {
+    banners.push(
+      renderBanner(
+        "warning",
+        "七牛云资源包刷新失败，正在显示上次成功数据",
+        `${errorMessage || "请稍后重试。"} 数据时间为 ${formatDateTime(snapshot.fetchedAt)}。`,
+      ),
+    );
+    bodyHtml =
+      renderQiniuCard(snapshot, true) +
+      (actionPanelHtml() || credentialBarHtml);
+  } else {
+    const collectorAuth =
+      status &&
+      status.loggedIn !== true &&
+      (status.loginState === "expired" ||
+        Boolean(status.error) ||
+        Boolean(status.lastError));
+    if (collectorAuth) {
+      bodyHtml =
+        renderQiniuSetupPanel(
+          errorMessage || status.error || status.lastError || "登录态已失效。",
+          "auth",
+        ) + actionPanelHtml();
+    } else {
+      if (!state.qiniuRequestError) {
+        banners.push(
+          renderBanner(
+            "danger",
+            "七牛云查询失败",
+            errorMessage || "请稍后重试。",
+          ),
+        );
+      }
+      bodyHtml =
+        renderQiniuErrorPanel(
+          errorMessage || state.qiniuRequestError || "请稍后重试。",
+        ) +
+        (actionPanelHtml() || credentialBarHtml);
+    }
+  }
+
+  setHtmlIfChanged(
+    root,
+    `${
+      banners.length > 0 ? `<div class="banners">${banners.join("")}</div>` : ""
+    }${bodyHtml}`,
+  );
+}
+
+async function loadQiniu(force = false, mode = "auto") {
+  if (state.qiniuLoading) {
+    return;
+  }
+
+  const useSync =
+    mode === "sync" ||
+    (force && state.qiniuStatus?.loggedIn === true);
+  const showBusy = useSync || force || !state.qiniuEnvelope;
+  state.qiniuLoading = true;
+  state.qiniuBusy = showBusy;
+  updateHeaderLoadingUi();
+  updatePlatformTabStatus();
+  if (showBusy && state.activePlatform === "qiniu") {
+    elements.lastChecked.textContent = "正在同步七牛云资源包…";
+  }
+
+  try {
+    const response = await fetch(
+      useSync ? "/api/qiniu/playwright/sync" : force ? "/api/qiniu/refresh" : "/api/qiniu/quota",
+      {
+        method: useSync || force ? "POST" : "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      },
+    );
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok || !payload || typeof payload.status !== "string") {
+      const message =
+        payload?.error && typeof payload.error.message === "string"
+          ? payload.error.message
+          : `七牛云接口响应异常（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+
+    state.qiniuEnvelope = payload;
+    state.qiniuRequestError = null;
+  } catch (error) {
+    const isNetworkError =
+      error instanceof TypeError ||
+      (error instanceof Error &&
+        /Failed to fetch|NetworkError|Load failed|fetch resource/i.test(error.message));
+    state.qiniuRequestError = isNetworkError
+      ? "无法连接 QuotaRadar 本地服务，请确认服务已启动。"
+      : error instanceof Error
+        ? error.message
+        : "七牛云资源包查询失败";
+  } finally {
+    state.qiniuLoading = false;
+    state.qiniuBusy = false;
+    updateHeaderLoadingUi();
+    renderQiniu();
+    updateLastChecked();
+    if (useSync) {
+      void refreshQiniuStatus();
+    }
+  }
+}
+
+async function saveQiniuCookie() {
+  if (state.qiniuAction || state.qiniuLoading) {
+    return;
+  }
+  const input = document.getElementById("qiniu-cookie-input");
+  const raw = input instanceof HTMLTextAreaElement ? input.value : "";
+  if (!raw.trim()) {
+    state.qiniuFormError = "请先粘贴七牛云的完整 Cookie 请求头。";
+    renderQiniu();
+    return;
+  }
+  state.qiniuAction = "save";
+  state.qiniuFormError = null;
+  updateHeaderLoadingUi();
+  renderQiniu();
+  try {
+    const response = await fetch("/api/qiniu/cookie", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ cookie: raw }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || payload.ok !== true) {
+      const message =
+        payload?.error?.message || `保存七牛云 Cookie 失败（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+    state.qiniuRequestError = null;
+    state.qiniuFormError = null;
+    if (payload.quota && typeof payload.quota.status === "string") {
+      state.qiniuEnvelope = payload.quota;
+    }
+  } catch (error) {
+    state.qiniuFormError =
+      error instanceof Error ? error.message : "保存七牛云 Cookie 失败。";
+  } finally {
+    state.qiniuAction = null;
+    updateHeaderLoadingUi();
+    renderQiniu();
+    updateLastChecked();
+    void refreshQiniuStatus();
+  }
+}
+
+async function clearQiniuCookie() {
+  if (state.qiniuAction || state.qiniuLoading) {
+    return;
+  }
+  if (
+    !window.confirm(
+      "确定清除本机保存的七牛云凭据吗？清除后会删除 Cookie 文件、浏览器 Profile 与缓存并返回登录/接入页，需要重新登录或粘贴 Cookie。",
+    )
+  ) {
+    return;
+  }
+  state.qiniuAction = "clear";
+  state.qiniuFormError = null;
+  updateHeaderLoadingUi();
+  renderQiniu();
+  try {
+    const response = await fetch("/api/qiniu/cookie", {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || (payload && payload.ok === false)) {
+      throw new Error(
+        payload?.error?.message || `清除七牛云凭据失败（HTTP ${response.status}）。`,
+      );
+    }
+    state.qiniuRequestError = null;
+    state.qiniuFormError = null;
+    state.qiniuStatus = {
+      loggedIn: false,
+      loginState: "idle",
+      loginActive: false,
+      syncing: false,
+      headless: state.qiniuStatus?.headless !== false,
+      pollSeconds: state.qiniuStatus?.pollSeconds ?? 0,
+      hasScreenshot: false,
+      screenshotVersion: null,
+      message: null,
+      error: null,
+      lastError: null,
+      lastSyncAt: null,
+    };
+    state.qiniuEnvelope = notConfiguredEnvelope(
+      "QINIU_NOT_CONFIGURED",
+      "尚未登录七牛云。",
+    );
+  } catch (error) {
+    state.qiniuRequestError =
+      error instanceof Error ? error.message : "清除七牛云凭据失败。";
+  } finally {
+    state.qiniuAction = null;
+    updateHeaderLoadingUi();
+    renderQiniu();
+    updateLastChecked();
+    void refreshQiniuStatus();
+  }
+}
+
+let qiniuStatusPollTimer = null;
+
+function scheduleQiniuStatusPoll() {
+  if (qiniuStatusPollTimer) {
+    window.clearTimeout(qiniuStatusPollTimer);
+    qiniuStatusPollTimer = null;
+  }
+  const status = state.qiniuStatus;
+  const fast =
+    state.activePlatform === "qiniu" &&
+    (state.qiniuAction !== null ||
+      status === null ||
+      status.loginActive === true ||
+      status.syncing === true ||
+      status.loginState === "starting" ||
+      status.loginState === "waiting_login");
+  qiniuStatusPollTimer = window.setTimeout(() => {
+    qiniuStatusPollTimer = null;
+    void refreshQiniuStatus();
+  }, fast ? 2000 : 15000);
+}
+
+function setQiniuLocalError(message) {
+  const previous = state.qiniuStatus || {
+    loggedIn: false,
+    loginState: "idle",
+    loginActive: false,
+    syncing: false,
+    headless: true,
+    pollSeconds: 0,
+    hasScreenshot: false,
+    screenshotVersion: null,
+  };
+  state.qiniuStatus = {
+    ...previous,
+    loginActive: false,
+    syncing: false,
+    loginState: previous.loggedIn ? "authenticated" : "error",
+    error: message,
+    lastError: message,
+  };
+}
+
+async function refreshQiniuStatus() {
+  if (state.qiniuStatusRefreshing) {
+    return;
+  }
+  state.qiniuStatusRefreshing = true;
+  try {
+    const response = await fetch("/api/qiniu/playwright/status", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (response.status === 404) {
+      state.qiniuUnavailable = true;
+      renderQiniu();
+      return;
+    }
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
+      state.qiniuUnavailable = true;
+      renderQiniu();
+      return;
+    }
+    state.qiniuUnavailable = false;
+    const previous = state.qiniuStatus;
+    state.qiniuStatus = payload;
+    renderQiniu();
+
+    const justLoggedIn =
+      previous !== null &&
+      previous !== undefined &&
+      previous.loggedIn !== true &&
+      payload.loggedIn === true;
+    const becameExpired =
+      payload.loggedIn !== true &&
+      (payload.loginState === "expired" || payload.loginState === "error") &&
+      (previous === null ||
+        previous === undefined ||
+        previous.loggedIn === true ||
+        previous.loginState !== payload.loginState);
+    if (justLoggedIn && !state.qiniuLoading) {
+      void loadQiniu(false);
+    } else if (becameExpired && !state.qiniuLoading) {
+      void loadQiniu(false);
+    } else if (
+      payload.loggedIn === true &&
+      state.qiniuEnvelope?.status === "not_configured" &&
+      !state.qiniuLoading
+    ) {
+      void loadQiniu(false);
+    }
+  } catch {
+    state.qiniuUnavailable = true;
+  } finally {
+    state.qiniuStatusRefreshing = false;
+    scheduleQiniuStatusPoll();
+  }
+}
+
+async function startQiniuLogin(reset = false) {
+  if (state.qiniuAction || state.qiniuLoading) {
+    return;
+  }
+  state.qiniuAction = "login";
+  state.qiniuFormError = null;
+  state.qiniuRequestError = null;
+  updateHeaderLoadingUi();
+  renderQiniu();
+  try {
+    const response = await fetch("/api/qiniu/playwright/login/start", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ reset }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
+      const message =
+        payload?.error?.message ||
+        `启动七牛云扫码登录失败（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+    state.qiniuStatus = payload;
+    state.qiniuUnavailable = false;
+    if (payload.loggedIn === true && payload.loginActive !== true) {
+      await loadQiniu(false);
+    }
+  } catch (error) {
+    setQiniuLocalError(
+      error instanceof Error ? error.message : "启动七牛云扫码登录失败。",
+    );
+  } finally {
+    state.qiniuAction = null;
+    updateHeaderLoadingUi();
+    renderQiniu();
+    updateLastChecked();
+    void refreshQiniuStatus();
+  }
+}
+
+async function cancelQiniuLogin() {
+  if (state.qiniuAction) {
+    return;
+  }
+  state.qiniuAction = "cancel";
+  updateHeaderLoadingUi();
+  renderQiniu();
+  try {
+    const response = await fetch("/api/qiniu/playwright/login/cancel", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (response.ok && payload && typeof payload.loggedIn === "boolean") {
+      state.qiniuStatus = payload;
+    }
+  } catch (error) {
+    setQiniuLocalError(
+      error instanceof Error ? error.message : "取消七牛云扫码登录失败。",
+    );
+  } finally {
+    state.qiniuAction = null;
+    updateHeaderLoadingUi();
+    renderQiniu();
+    updateLastChecked();
+    void refreshQiniuStatus();
+  }
+}
+
+async function runQiniuSync() {
+  if (state.qiniuAction || state.qiniuLoading) {
+    return;
+  }
+  state.qiniuAction = "sync";
+  updateHeaderLoadingUi();
+  renderQiniu();
+  try {
+    await loadQiniu(false, "sync");
+  } finally {
+    state.qiniuAction = null;
+    updateHeaderLoadingUi();
+    renderQiniu();
+    updateLastChecked();
+    void refreshQiniuStatus();
+  }
+}
+
+
 const TRAE_USAGE_URL = "https://www.trae.cn/dashboard#usage";
 
 function buildTraeWaitingBody(status) {
@@ -3760,6 +4876,8 @@ function buildCookieForm(idPrefix, placeholder, note, formError = null) {
   const cookiePlatformLabel =
     idPrefix === "antdigital"
       ? "蚂蚁数科 MaaS"
+      : idPrefix === "qiniu"
+        ? "七牛云"
       : idPrefix === "qoder"
         ? "Qoder CN"
         : idPrefix === "loomy"
@@ -6594,6 +7712,8 @@ function refreshActivePlatform() {
     void loadLoomy(true);
   } else if (state.activePlatform === "antdigital") {
     void loadAntDigital(true);
+  } else if (state.activePlatform === "qiniu") {
+    void loadQiniu(true);
   } else {
     void load(true);
   }
@@ -7082,6 +8202,20 @@ document.addEventListener("click", (event) => {
     void cancelAntDigitalLogin();
   } else if (action === "antdigital-sync") {
     void runAntDigitalSync();
+  } else if (action === "qiniu-refresh") {
+    void loadQiniu(true);
+  } else if (action === "qiniu-save-cookie") {
+    void saveQiniuCookie();
+  } else if (action === "qiniu-clear-cookie") {
+    void clearQiniuCookie();
+  } else if (action === "qiniu-login") {
+    void startQiniuLogin(false);
+  } else if (action === "qiniu-refresh-qr" || action === "qiniu-relogin") {
+    void startQiniuLogin(true);
+  } else if (action === "qiniu-cancel-login") {
+    void cancelQiniuLogin();
+  } else if (action === "qiniu-sync") {
+    void runQiniuSync();
   } else if (action === "workbuddy-save-cookie") {
     void saveWorkBuddyCookie();
   } else if (action === "workbuddy-clear-cookie") {
@@ -7287,6 +8421,21 @@ function shouldAutoRefreshAntDigital() {
   );
 }
 
+function shouldAutoRefreshQiniu() {
+  if (
+    state.qiniuStatus?.loginActive === true ||
+    state.qiniuStatus?.loginState === "waiting_login" ||
+    state.qiniuStatus?.loginState === "starting"
+  ) {
+    return false;
+  }
+  return (
+    state.qiniuEnvelope?.status !== "auth_required" &&
+    !state.qiniuAction &&
+    !state.qiniuBusy
+  );
+}
+
 setInterval(() => {
   if (document.visibilityState === "visible" && !state.loading && shouldAutoRefresh()) {
     void load(false);
@@ -7296,6 +8445,9 @@ setInterval(() => {
   }
   if (document.visibilityState === "visible" && shouldAutoRefreshAntDigital()) {
     void loadAntDigital(false);
+  }
+  if (document.visibilityState === "visible" && shouldAutoRefreshQiniu()) {
+    void loadQiniu(false);
   }
   if (document.visibilityState === "visible") {
     void loadTrae(false);
@@ -7326,6 +8478,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && shouldAutoRefreshAntDigital()) {
     void loadAntDigital(false);
   }
+  if (document.visibilityState === "visible" && shouldAutoRefreshQiniu()) {
+    void loadQiniu(false);
+  }
   if (document.visibilityState === "visible") {
     void loadTrae(false);
   }
@@ -7348,9 +8503,11 @@ void refreshQoderStatus();
 void refreshDoubaoStatus();
 void refreshLoomyStatus();
 void refreshAntDigitalStatus();
+void refreshQiniuStatus();
 void load(false);
 void loadDeepSeek(false);
 void loadAntDigital(false);
+void loadQiniu(false);
 void loadTrae(false);
 void loadQoder(false);
 void loadDoubao(false);

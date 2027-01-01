@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#f4f6fb" />
     <meta
       name="description"
-      content="QuotaRadar 额度雷达：在一个页面查看 WorkBuddy 积分、DeepSeek 余额、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分与蚂蚁数科 MaaS Credits。"
+      content="QuotaRadar 额度雷达：在一个页面查看 WorkBuddy 积分、DeepSeek 余额、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分、蚂蚁数科 MaaS Credits 与七牛云资源包。"
     />
     <title>额度雷达 · QuotaRadar</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -282,6 +282,28 @@
             </span>
             <span class="platform-tab-status" id="platform-status-antdigital" aria-hidden="true"></span>
           </button>
+          <button
+            class="platform-tab"
+            type="button"
+            role="tab"
+            id="tab-qiniu"
+            aria-selected="false"
+            aria-controls="platform-panel-qiniu"
+            data-platform-tab="qiniu"
+            tabindex="-1"
+          >
+            <span class="platform-tab-icon platform-tab-icon--qiniu" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M6.4 17.8h10.9a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.15 9.2a4.35 4.35 0 0 0 .25 8.6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                <path d="M9.2 14.4h5.6M12 11.6v5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="platform-tab-copy">
+              <strong>七牛云</strong>
+              <span>资源包 · 余量</span>
+            </span>
+            <span class="platform-tab-status" id="platform-status-qiniu" aria-hidden="true"></span>
+          </button>
         </nav>
         <div class="sidebar-tip">
           <span class="sidebar-tip-title">持续同步</span>
@@ -295,7 +317,7 @@
             <p class="eyebrow">MULTI-PLATFORM QUOTA RADAR</p>
             <h1>让每一分额度，<br /><span class="grad">都清清楚楚。</span></h1>
           <p class="hero-copy">
-            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分与蚂蚁数科 MaaS Credits，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
+            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分、蚂蚁数科 MaaS Credits 与七牛云资源包余量，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
           </p>
           </div>
           <div class="hero-actions">
@@ -405,9 +427,20 @@
           <div id="antdigital-panel" class="antdigital-root" aria-live="polite"></div>
         </section>
 
+        <section
+          class="platform-panel"
+          id="platform-panel-qiniu"
+          data-platform-panel="qiniu"
+          role="tabpanel"
+          aria-labelledby="tab-qiniu"
+          hidden
+        >
+          <div id="qiniu-panel" class="qiniu-root" aria-live="polite"></div>
+        </section>
+
         <footer class="footer">
           <p>
-            QuotaRadar 是本地额度聚合工具，与腾讯 WorkBuddy、DeepSeek、Trae、豆包、Qoder、讯飞 Loomy 与蚂蚁数科官方无关。WorkBuddy、Trae、豆包工作、Qoder CN、Loomy 与蚂蚁数科 MaaS 数据来自你本人已登录的网页会话（蚂蚁数科另支持本机 Playwright 支付宝扫码登录），
+            QuotaRadar 是本地额度聚合工具，与腾讯 WorkBuddy、DeepSeek、Trae、豆包、Qoder、讯飞 Loomy、蚂蚁数科与七牛云官方无关。WorkBuddy、Trae、豆包工作、Qoder CN、Loomy、蚂蚁数科 MaaS 与七牛云数据来自你本人已登录的网页会话（蚂蚁数科支持支付宝扫码登录，七牛云支持微信扫码登录），
             DeepSeek 数据来自官方余额 API，仅供个人参考，实际额度与余额以官方页面为准。
           </p>
         </footer>

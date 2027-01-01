@@ -25,6 +25,9 @@ export interface AppConfig {
   antdigitalProfileDir: string;
   antdigitalCookieFile: string;
   antdigitalCookieEnv: string | undefined;
+  qiniuProfileDir: string;
+  qiniuCookieFile: string;
+  qiniuCookieEnv: string | undefined;
   playwrightHeadless: boolean;
   playwrightChannel: string;
   playwrightExecutablePath: string | undefined;
@@ -107,6 +110,9 @@ export function parseConfig(
   const antdigitalCookieFile =
     env.ANTDIGITAL_COOKIE_FILE?.trim() || ".secrets/antdigital.cookie";
   const antdigitalCookieEnv = env.ANTDIGITAL_COOKIE?.trim();
+  const qiniuProfileDir = env.QINIU_PROFILE_DIR?.trim() || ".secrets/qiniu-profile";
+  const qiniuCookieFile = env.QINIU_COOKIE_FILE?.trim() || ".secrets/qiniu.cookie";
+  const qiniuCookieEnv = env.QINIU_COOKIE?.trim();
   const executablePath = env.PLAYWRIGHT_EXECUTABLE_PATH?.trim();
 
   return {
@@ -144,6 +150,10 @@ export function parseConfig(
       antdigitalCookieEnv && antdigitalCookieEnv.length > 0
         ? antdigitalCookieEnv
         : undefined,
+    qiniuProfileDir: path.resolve(cwd, qiniuProfileDir),
+    qiniuCookieFile: path.resolve(cwd, qiniuCookieFile),
+    qiniuCookieEnv:
+      qiniuCookieEnv && qiniuCookieEnv.length > 0 ? qiniuCookieEnv : undefined,
     playwrightHeadless: parseBoolean(env.PLAYWRIGHT_HEADLESS, true, "PLAYWRIGHT_HEADLESS"),
     playwrightChannel: env.PLAYWRIGHT_CHANNEL?.trim() || "chrome",
     playwrightExecutablePath:

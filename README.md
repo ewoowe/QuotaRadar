@@ -1,6 +1,6 @@
 # QuotaRadar 额度雷达
 
-个人 AI 账户额度聚合看板。当前接入 **腾讯 WorkBuddy**、**DeepSeek 开放平台**、**Trae CN**、**豆包工作**、**Qoder CN**、**Loomy（讯飞 Loomy）** 与 **蚂蚁数科 MaaS（Token Plan）**：WorkBuddy 展示积分、可用批次与到期时间，DeepSeek 展示官方账户余额，Trae 展示积分、套餐与周期消耗，豆包工作展示可用点数、套餐 / 赠送构成与额度批次，Qoder CN 展示 Credits、套餐与资源包到期明细，Loomy 展示可用积分、近 7 天消耗、消耗构成与积分明细，蚂蚁数科 MaaS 展示 Token Plan for Agent 的可用 Credits、额度消耗与套餐包明细。
+个人 AI 账户额度聚合看板。当前接入 **腾讯 WorkBuddy**、**DeepSeek 开放平台**、**Trae CN**、**豆包工作**、**Qoder CN**、**Loomy（讯飞 Loomy）**、**蚂蚁数科 MaaS（Token Plan）** 与 **七牛云**：WorkBuddy 展示积分、可用批次与到期时间，DeepSeek 展示官方账户余额，Trae 展示积分、套餐与周期消耗，豆包工作展示可用点数、套餐 / 赠送构成与额度批次，Qoder CN 展示 Credits、套餐与资源包到期明细，Loomy 展示可用积分、近 7 天消耗、消耗构成与积分明细，蚂蚁数科 MaaS 展示 Token Plan for Agent 的可用 Credits、额度消耗与套餐包明细，七牛云展示财务中心资源包余量、有效期、当月用量与资源包明细。
 
 > 本 README 描述**当前实际实现**：单进程 Fastify 服务、进程内快照缓存、原生前端看板，加上本机浏览器扩展 / Playwright 采集。
 > 早期目标设计草案见 [QuotaRadar 设计与架构](docs/QuotaRadar-%E8%AE%BE%E8%AE%A1%E4%B8%8E%E6%9E%B6%E6%9E%84.md)（PostgreSQL、独立 Worker、任务队列、SSE、登录鉴权、告警预测等），**尚未实现**，不能据此判断当前架构与能力。
@@ -12,7 +12,7 @@
 ```text
 用户本机
 ├─ 浏览器看板 web/（原生 HTML / CSS / JS，无需前端构建）
-│    └─ 每 60 秒轮询七个平台接口；当前平台标签存 localStorage
+│    └─ 每 60 秒轮询八个平台接口；当前平台标签存 localStorage
 ├─ 浏览器扩展 extension/（MV3，在已登录页面 MAIN world 取数）
 │    └─ POST /api/ingest/workbuddy（仅上报额度，不上传 Cookie）
 │
@@ -21,16 +21,18 @@
      ├─ QuotaService：WorkBuddy 优先快照 / Cookie 缓存
      ├─ DeepSeekService：API Key 余额缓存
      ├─ AntDigitalService：蚂蚁数科 MaaS 登录 Cookie / 浏览器会话额度缓存
+     ├─ QiniuService：七牛云金融资源包 Cookie / 浏览器会话额度缓存
      ├─ TraeService / QoderService / DoubaoWorkService / LoomyService：最近一次采集快照
      ├─ PlaywrightWorkBuddyCollector ─┐
      ├─ TraePlaywrightCollector ──────┤
      ├─ QoderPlaywrightCollector ─────┤ 按需启动本机 Chrome / Edge
      ├─ DoubaoWorkPlaywrightCollector ┤（各自独立持久化 Profile、登录截图、定时采集）
      ├─ LoomyPlaywrightCollector ─────┤
-     └─ AntDigitalPlaywrightCollector ┘
+     ├─ AntDigitalPlaywrightCollector ┤
+     └─ QiniuPlaywrightCollector ─────┘
      ┌──────────────┼──────────────────────────────────────────────────────────────┐
  官方 HTTPS     网页私有接口                                                         网页私有接口
- api.deepseek.com  www.workbuddy.cn / www.trae.cn / qoder.com.cn / loomy.xunfei.cn / maas.antdigital.com  www.doubao.com
+ api.deepseek.com  www.workbuddy.cn / www.trae.cn / qoder.com.cn / loomy.xunfei.cn / maas.antdigital.com / portal.qiniu.com  www.doubao.com
  /user/balance     /billing/meter/* · CheckLogin · /api/v2/me/... · /api/workspace/* · /api/v1/tenants/...  /alice/.../overview/
 ```
 
@@ -41,8 +43,9 @@
 | `QuotaService` | 手动 Cookie 服务端请求，或扩展/Playwright 推送快照 | 一个优先快照槽位 + Cookie 结果缓存 | 优先快照覆盖 Cookie 查询；Cookie 缓存 TTL 为 `QUOTA_CACHE_TTL_SECONDS`；优先快照超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记 `stale: true`；失败时保留上次快照，401 清除 Cookie 缓存 |
 | `DeepSeekService` | 官方 `GET /user/balance`（Bearer API Key） | 按 `QUOTA_CACHE_TTL_SECONDS`（默认 60 秒）缓存 | `force: true` 绕过缓存；失败保留旧快照并标记过期，401 清除缓存 |
 | `AntDigitalService` | 接收蚂蚁数科 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `maas.antdigital.com` 的 `userInfo`、`credit/plan/overview` 与 `credit/plan/packages` | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回，超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记过期；Cookie 无效或登录态过期（401/403/登录跳转）清除缓存并返回 `auth_required` |
+| `QiniuService` | 接收七牛云 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `portal.qiniu.com` 的资源包列表与当月用量接口 | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回并标记过期；Cookie 无效或登录态过期（401/403 / SSO 跳转）清除缓存并返回 `auth_required` |
 | `TraeService` / `QoderService` / `DoubaoWorkService` / `LoomyService` | 仅接收各自 Playwright Collector（或 Qoder / 豆包工作 / Loomy Cookie 直连）采集结果 | 最近一次快照 | 超过同一个 `ingestStaleAfterMs` 标记 `stale: true`；无快照时返回 `not_configured` |
-| 六个 Playwright Collector | `chromium.launchPersistentContext` 按需启动浏览器，页面内执行取数 JS | 登录状态、二维码截图、定时器、进行中的任务 | 登录/采集各串行去重；采集结束立即 `context.close()`；自动同步间隔 `PLAYWRIGHT_POLL_SECONDS`，启动时若已有 Profile 会先采集一次 |
+| 七个 Playwright Collector | `chromium.launchPersistentContext` 按需启动浏览器，页面内执行取数 JS | 登录状态、二维码截图、定时器、进行中的任务 | 登录/采集各串行去重；采集结束立即 `context.close()`；自动同步间隔 `PLAYWRIGHT_POLL_SECONDS`，启动时若已有 Profile 会先采集一次 |
 
 约定：
 
@@ -135,6 +138,19 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `ANTDIGITAL_PROFILE_DIR` 控制。
 - 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [蚂蚁数科 MaaS 官方 Token Plan 页面](https://maas.antdigital.com/console/token-plan-agent) 为准。
 
+## 七牛云接入（财务资源包与当月用量）
+
+七牛云控制台财务中心的 `https://portal.qiniu.com/financial/orders/respack-mgr/all`（资源包管理）没有面向个人账户的公开额度 API。QuotaRadar 支持**微信扫码登录（Playwright 持久化会话）**与**备用 Cookie 直连**两种方式读取同一套门户私有接口，展示有效资源包余量（按主计量单位汇总）、资源包数量与 30 天内到期提醒、当月资源包用量（累计结余 / 本月已用 / 本月剩余）以及资源包明细（名称、状态、类型、区域、可用时段、有效期、分配方式、订单号、总量 / 已用 / 剩余）。
+
+- 扫码登录（推荐）：在七牛云标签页点击「启动七牛云扫码登录」，后端用 Playwright 打开 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，未登录时依次跳转到门户 `/signin` 与七牛云 SSO 登录页（`sso.qiniu.com`）。登录页默认是账号密码登录；无头模式会自动点击「微信登录」并把图片 `img.qr_code_img` 二维码截到看板，用微信扫一扫确认后页面回调 `portal.qiniu.com`，自动采集资源包与当月用量并持久化登录态到 `.secrets/qiniu-profile`，之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集；需要账号密码 / 短信验证码登录时设置 `PLAYWRIGHT_HEADLESS=false`，在有头窗口操作即可（看板展示登录页整页截图）。
+- 扫码登录生命周期：等待登录时看板显示二维码与「刷新登录页」「取消登录」；登录成功后显示「立即采集」「重新登录」「清除凭据」；登录等待超时或会话失效时返回登录/接入页，需要重新扫码。重新登录会清理旧 Cookie、重建 Profile 并清空旧会话与缓存。
+- 直连 Cookie（备用，无需启动浏览器）：在七牛云标签页的接入指引（或登录失效提示）中**粘贴 Cookie 到页面输入框**，点击「保存并采集」，后端会先清理旧 Playwright 会话，再校验（拒绝 Set-Cookie 响应头与空内容）并写入 `.secrets/qiniu.cookie`（权限 600），随后立即调用 `POST /api/proxy/finance/janus/api/proxy/respack/v1/respack/list`（按 `page_size=100` 最多翻 10 页）与 `GET /api/proxy/finance/janus/api/proxy/respack/v1/respack/month-overview` 采集一次；也可以手动写入该文件或设置环境变量 `QINIU_COOKIE`。
+- Cookie 获取：在浏览器登录 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，打开开发者工具 Network，刷新页面，从任一发往 `portal.qiniu.com` 的请求（如 `respack/list` 或 `month-overview`）的 Request Headers 复制完整 `Cookie` 请求头。Cookie 等同于登录态，请勿提交到 Git。
+- 数据口径：主卡片从有效资源包（使用中 / 未开始）中选取数量最多的计量单位（如 `GB`、`万次`）汇总总量、已用与剩余；不会把不同计量单位直接相加，存在多个单位时会给出数据提示；已用完 / 已过期资源包不计入主卡片，但仍保留在资源包明细中。当月用量接口失败时仅影响当月用量区块并给出提示，资源包余量与明细正常显示。
+- 失效与清理：Cookie 无效或登录态过期时接口返回 `QINIU_AUTH_REQUIRED`，Playwright 采集鉴权失败时清空当前快照、登录标记与 Profile 登录状态并返回 `expired`；看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/qiniu.cookie`、运行时覆盖、`.secrets/qiniu-profile`、登录标记与内存快照并返回登录/接入页。
+- 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `QINIU_PROFILE_DIR` 控制。
+- 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [七牛云财务中心资源包页面](https://portal.qiniu.com/financial/orders/respack-mgr/all) 为准。
+
 ## 豆包工作接入（Playwright 网页额度）
 
 豆包工作与豆包订阅的额度管理页 `https://www.doubao.com/member/quota-management` 没有面向个人账户的公开 API。提供浏览器 Cookie 后，QuotaRadar 可**完全不启动 Playwright**，直接用 Node 请求该私有 `overview` 接口；未提供 Cookie 时再回退到 Playwright 扫码登录：
@@ -185,7 +201,8 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - Qoder CN 网页用量采集：阿里云账号登录一次后，定时读取 Credits、套餐 / 资源包分组与资源包到期时间
 - Loomy 网页积分与用量采集：Cookie 直连或手机号验证码登录一次后，定时读取可用积分、近 7 天消耗、消耗构成与积分明细
 - 蚂蚁数科 MaaS 网页额度采集：支付宝扫码登录（Playwright 持久化会话，自动定时采集并展示二维码）或 Cookie 直连读取 Token Plan for Agent 的可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细
-- 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy 与蚂蚁数科 MaaS 之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，后台同步与每 60 秒的前端轮询继续运行
+- 七牛云网页资源包采集：微信扫码登录（Playwright 持久化会话，无头模式自动切换微信登录并展示二维码）或 Cookie 直连读取财务中心资源包余量、有效期、当月用量与资源包明细
+- 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS 与七牛云之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，后台同步与每 60 秒的前端轮询继续运行
 - 手动 Cookie / API Key 备用通道，凭据缺失/无效/上游异常完整提示
 - 各凭据平台提供「清除凭据」按钮：后台清理已保存的 Key / Cookie、登录标记、浏览器会话与内存快照，接口返回 `not_configured`，页面立即回到登录/接入页，可粘贴新的凭据；Key 或 Cookie 无效时同样返回登录/接入页
 - 本地运行，默认监听 `127.0.0.1:3000`
@@ -202,7 +219,7 @@ cp .env.example .env
 npm run dev
 ```
 
-打开 <http://127.0.0.1:3000>。左侧是 **WorkBuddy / DeepSeek / Trae / Qoder CN / 豆包工作 / Loomy / 蚂蚁数科** 七个平台标签，当前视图保存在浏览器 `localStorage`；顶部「刷新额度」只刷新当前平台，后台自动采集和每 60 秒的轮询不受切换影响。首次没有数据时，WorkBuddy 视图显示接入指引及其下方的 **Playwright 浏览器采集** 面板，其他平台视图各自显示接入指引。
+打开 <http://127.0.0.1:3000>。左侧是 **WorkBuddy / DeepSeek / Trae / Qoder CN / 豆包工作 / Loomy / 蚂蚁数科 / 七牛云** 八个平台标签，当前视图保存在浏览器 `localStorage`；顶部「刷新额度」只刷新当前平台，后台自动采集和每 60 秒的轮询不受切换影响。首次没有数据时，WorkBuddy 视图显示接入指引及其下方的 **Playwright 浏览器采集** 面板，其他平台视图各自显示接入指引。
 
 DeepSeek 接入最简单：在 <https://platform.deepseek.com/api_keys> 创建 API Key，切换到左侧 **DeepSeek** 标签，直接粘贴到接入页输入框并点击「保存并检测」（后端写入 `.secrets/deepseek.api_key`，权限 600）；也可以手动写入该文件后点击「重新检测」，不需要浏览器或 Playwright。API Key 无效时会停留在接入页；点击「清除凭据」可删除 Key 并返回接入页重新粘贴。
 
@@ -215,6 +232,8 @@ Qoder CN 接入（推荐 Cookie 直连）：在你自己的浏览器登录 `http
 Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌面端登录 `https://loomy.xunfei.cn`，从请求头复制包含 `loomy_web_session` 的完整 `Cookie`，切换到 **Loomy** 标签粘贴到接入指引的输入框并点击「保存并采集」，后端会写入 `.secrets/loomy.cookie` 并立即采集。也可点击「启动 Loomy 登录」走 Playwright：无头模式只显示登录页截图（无法输入手机号），需要输入手机号和短信验证码时请设置 `PLAYWRIGHT_HEADLESS=false`。
 
 蚂蚁数科接入（支付宝扫码登录 / Cookie 直连）：在左侧切换到 **蚂蚁数科** 标签，点击「启动蚂蚁数科扫码登录」，用支付宝 App 扫描看板中显示的二维码并在手机上确认，登录成功后会自动采集 Token Plan for Agent Credits 与套餐包明细并定时更新；登录态保存在 `.secrets/antdigital-profile`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://maas.antdigital.com/console/token-plan-agent`，从任一 `maas.antdigital.com` 请求的 Request Headers 复制完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/antdigital.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile 与缓存并重新登录或粘贴。
+
+七牛云接入（微信扫码登录 / Cookie 直连）：在左侧切换到 **七牛云** 标签，点击「启动七牛云扫码登录」，无头模式会自动切换到「微信登录」并展示二维码，用微信扫一扫并在手机上确认，登录成功后自动采集财务中心资源包余量、当月用量与明细并定时更新；登录态保存在 `.secrets/qiniu-profile`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，从任一 `portal.qiniu.com` 请求的 Request Headers 复制完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/qiniu.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile 与缓存并重新登录或粘贴。
 
 ### 方式一：Playwright 浏览器采集（自动定时）
 
@@ -370,12 +389,34 @@ npm run start:prod
                  └─ normalizeAntDigitalSnapshot → acceptDirectSnapshot → GET /api/antdigital/quota 与看板展示
 ```
 
+### 七牛云（财务资源包与当月用量）
+
+```text
+方式一：微信扫码登录（推荐）
+看板点击「启动七牛云扫码登录」
+  └─ QiniuPlaywrightCollector 启动持久化 Profile（.secrets/qiniu-profile）
+       ├─ 未登录：打开 portal.qiniu.com/financial/orders/respack-mgr/all → 跳转 sso.qiniu.com 登录页
+       │    └─ 无头模式自动切换到「微信登录」→ 截取 img.qr_code_img 二维码到看板 → 每 2 秒轮询回跳
+       └─ 已登录：从 context.cookies 拼 Cookie → QiniuClient 采集 → acceptSnapshot（优先快照）
+            ├─ POST .../respack/v1/respack/list（分页拉取资源包清单）
+            └─ GET  .../respack/v1/respack/month-overview（当月用量，失败仅告警）
+                 └─ normalizeQiniuSnapshot → QiniuService → 定时 syncNow + 写登录标记
+
+方式二：Cookie 直连（备用）
+看板粘贴 Cookie / 手动写入文件 / QINIU_COOKIE
+  └─ QiniuService 读取 .secrets/qiniu.cookie 或环境变量
+       └─ QiniuClient（Node fetch，携带 Cookie）
+            ├─ POST https://portal.qiniu.com/api/proxy/finance/janus/api/proxy/respack/v1/respack/list
+            └─ GET  https://portal.qiniu.com/api/proxy/finance/janus/api/proxy/respack/v1/respack/month-overview
+                 └─ normalizeQiniuSnapshot → acceptDirectSnapshot → GET /api/qiniu/quota 与看板展示
+```
+
 - Playwright 与扩展上报共用同一个“优先快照”槽位：最近一次成功采集/上报的快照生效，并覆盖 Cookie 查询结果；只要存在优先快照，`GET /api/quota` 和 `POST /api/quota/refresh` 都不会再尝试服务端 Cookie 查询。
-- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS 的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
+- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS 与七牛云的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
 - 优先快照与各 Playwright 快照超过有效期未更新时（默认至少 10 分钟，且不短于 2.5 个 Playwright 采集周期），接口返回 `stale: true`，看板显示过期提示。
 - `POST /api/ingest/workbuddy` 仅接受 `https://www.workbuddy.cn`、`chrome-extension://` / `moz-extension://` / `safari-web-extension://` 来源或不带 `Origin` 的本机请求；其他网页来源会被 403 拒绝。
-- 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek 与蚂蚁数科 MaaS 会在下次轮询时重新查询；扩展模式需要重新点击一次同步。
-- 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS Cookie 无效时返回 `auth_required`，Playwright 会话鉴权失败时状态变为 `expired` 并清空快照与登录标记，看板同样回到登录/接入页。
+- 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek、蚂蚁数科 MaaS 与七牛云会在下次轮询时重新查询；扩展模式需要重新点击一次同步。
+- 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS 与七牛云 Cookie 无效时返回 `auth_required`，Playwright 会话鉴权失败时状态变为 `expired` 并清空快照与登录标记，看板同样回到登录/接入页。
 
 ## 手动 Cookie（备用）
 
@@ -424,6 +465,9 @@ chmod 600 .secrets/workbuddy.cookie
 | `ANTDIGITAL_PROFILE_DIR` | `.secrets/antdigital-profile` | 蚂蚁数科 MaaS Playwright 持久化 Chrome Profile 目录（扫码登录） |
 | `ANTDIGITAL_COOKIE_FILE` | `.secrets/antdigital.cookie` | 蚂蚁数科 MaaS 手动 Cookie 文件路径（直连模式） |
 | `ANTDIGITAL_COOKIE` | 无 | 直接提供蚂蚁数科 MaaS Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
+| `QINIU_PROFILE_DIR` | `.secrets/qiniu-profile` | 七牛云 Playwright 持久化 Chrome Profile 目录（微信扫码登录） |
+| `QINIU_COOKIE_FILE` | `.secrets/qiniu.cookie` | 七牛云手动 Cookie 文件路径（直连模式） |
+| `QINIU_COOKIE` | 无 | 直接提供七牛云 Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
 | `DOUBAO_WORK_PROFILE_DIR` | `.secrets/doubao-work-profile` | 豆包工作 Playwright 持久化 Chrome Profile 目录 |
 | `DOUBAO_WORK_HEADLESS` | 同 `PLAYWRIGHT_HEADLESS` | 豆包工作单独控制是否无头；设为 `false` 打开可见 Chrome 窗口登录 |
 | `DOUBAO_WORK_COOKIE_FILE` | `.secrets/doubao-work.cookie` | 豆包工作手动 Cookie 文件路径 |
@@ -458,6 +502,15 @@ chmod 600 .secrets/workbuddy.cookie
 | `POST /api/antdigital/playwright/login/cancel` | 取消等待中的蚂蚁数科 MaaS 扫码登录并关闭登录浏览器上下文 |
 | `GET /api/antdigital/playwright/login/screenshot` | 当前蚂蚁数科 MaaS 登录二维码 / 登录页 PNG |
 | `POST /api/antdigital/playwright/sync` | 立即用保存的 Cookie 或 Playwright 持久化会话采集一次蚂蚁数科 MaaS 额度 |
+| `GET /api/qiniu/quota` | 七牛云资源包余量与当月用量封装（Playwright 快照优先，否则 Cookie 直连缓存） |
+| `POST /api/qiniu/refresh` | 有直连 Cookie 时强制查询资源包列表与当月用量；否则立即用 Playwright 采集一次 |
+| `POST /api/qiniu/cookie` | 先清理 Playwright 会话，再保存看板粘贴的七牛云 Cookie 到 `.secrets/qiniu.cookie`、清空旧快照并立即采集，请求体 `{ "cookie": "..." }`；Cookie 无效时返回 `quota.status: "auth_required"` 并让看板回到登录/接入页 |
+| `DELETE /api/qiniu/cookie` | 清除 `.secrets/qiniu.cookie`、运行时覆盖、`.secrets/qiniu-profile`、登录标记与内存快照，之后 `GET /api/qiniu/quota` 返回 `not_configured` 并返回登录/接入页 |
+| `GET /api/qiniu/playwright/status` | 七牛云 Playwright 登录与采集状态（含 `loggedIn`、`loginState`、`loginActive`、`hasScreenshot`、`screenshotVersion`、`pollSeconds`、`headless`） |
+| `POST /api/qiniu/playwright/login/start` | 启动七牛云微信扫码登录，请求体可选 `{ "reset": true }` 清理旧 Cookie 与 Profile 并重新加载二维码 |
+| `POST /api/qiniu/playwright/login/cancel` | 取消等待中的七牛云扫码登录并关闭登录浏览器上下文 |
+| `GET /api/qiniu/playwright/login/screenshot` | 当前七牛云微信登录二维码 / 登录页 PNG |
+| `POST /api/qiniu/playwright/sync` | 立即用保存的 Cookie 或 Playwright 持久化会话采集一次七牛云资源包与当月用量 |
 | `GET /api/trae/quota` | Trae 最近一次采集的积分与用量封装 |
 | `GET /api/trae/playwright/status` | Trae Playwright 登录与采集状态 |
 | `POST /api/trae/playwright/login/start` | 启动或重启 Trae 扫码登录，请求体可选 `{ "reset": true }` |
@@ -585,6 +638,16 @@ src/
     client.ts                      Cookie 直连积分 / 用量 / 消耗 / 积分明细客户端
     in-page.ts                     页面内 /api/workspace/* 采集 JS 字符串
     normalize.ts                   积分余额、7 天用量、消耗与积分入账归一化为 Loomy 快照
+  providers/antdigital/
+    constants.ts                   蚂蚁数科 MaaS 页面与接口地址、来源说明
+    cookie.ts                      蚂蚁数科 Cookie 读取、解析与 Set-Cookie 校验
+    client.ts                      Cookie 直连 userInfo / overview / packages 客户端
+    normalize.ts                   Credits、套餐与账号归一化为蚂蚁数科快照
+  providers/qiniu/
+    constants.ts                   七牛云财务资源包页面与接口地址、来源说明
+    cookie.ts                      七牛云 Cookie 读取、解析与 Set-Cookie 校验
+    client.ts                      Cookie 直连资源包列表（分页）与当月用量客户端
+    normalize.ts                   资源包、有效期与当月用量归一化为七牛云快照
   providers/doubao-work/
     constants.ts                   豆包额度管理页与 overview 接口地址
     in-page.ts                     页面内豆包额度 overview 采集 JS 字符串
@@ -605,11 +668,15 @@ src/
     qoder-service.ts               Qoder CN 最近一次采集快照与过期状态
     doubao-work-service.ts         豆包工作最近一次采集快照与过期状态
     loomy-service.ts               Loomy 最近一次采集快照与过期状态
+    antdigital-service.ts          蚂蚁数科 MaaS Playwright 快照优先槽位与 Cookie 结果缓存
+    qiniu-service.ts               七牛云 Playwright 快照优先槽位与 Cookie 结果缓存
     playwright-collector.ts        WorkBuddy Playwright 登录会话、二维码截图、定时采集
     trae-playwright-collector.ts   Trae Playwright 登录会话、二维码截图、定时采集
     qoder-playwright-collector.ts  Qoder CN Playwright 登录会话、二维码截图、定时采集
     doubao-work-playwright-collector.ts 豆包工作 Playwright 登录会话、二维码截图、定时采集
     loomy-playwright-collector.ts  Loomy Playwright 登录会话、登录页截图、定时采集（优先 Cookie 直连）
+    antdigital-playwright-collector.ts 蚂蚁数科 MaaS 支付宝扫码会话、二维码截图、定时采集
+    qiniu-playwright-collector.ts  七牛云微信扫码会话、二维码截图、定时采集
 extension/
   manifest.json                    Chromium / Firefox 通用 MV3 清单
   popup.html / popup.css / popup.js 扩展弹窗与页面内取数
@@ -634,7 +701,8 @@ docs/
 - 豆包工作额度来自豆包订阅 / 额度管理页的私有 `overview` 接口（需要登录 Cookie 与页面版本查询参数），不提供公开 API；接口参数或返回结构变化时可能出现 `DOUBAO_WORK_UPSTREAM_ERROR` / `DOUBAO_WORK_ERROR` 或部分数据缺失，请以官方额度管理页为准。
 - Qoder CN 个人用量没有公开 API，使用 Playwright 在已登录账号用量页内调用 `/api/v2/me/usages/big_model_credits` 与 `/api/v1/me/userplan`（阿里云登录态 + `X-CSRF-TOKEN`）；接口调整后可能出现 `QODER_UPSTREAM_ERROR` / `QODER_ERROR` 或字段缺失，请以官方用量页为准。资源包接口只给聚合到期明细，`expires_at` 为 `9999-12-31` 的哨兵值不视为真实到期时间。
 - Loomy 个人用量没有公开 API，使用 `/api/workspace/*` 下的网页私有接口（`loomy_web_session` Cookie）；接口调整后可能出现 `LOOMY_UPSTREAM_ERROR` / `LOOMY_ERROR` 或部分区块缺失。消耗构成与最近记录基于接口返回的最近 10 个会话与 10 条非会话消耗，并非全量历史；个人积分不含团队积分。登录方式为手机号 + 短信验证码，无头模式无法直接输入，推荐 Cookie 直连。
-- 当前每个平台只支持单账户 / 单 API Key；WorkBuddy、Trae、Qoder CN、豆包工作、Loomy 各自使用独立 Playwright Profile。
+- 七牛云个人财务资源包与当月用量没有公开 API，使用 `portal.qiniu.com` 的网页私有接口（资源包列表与当月概览）；接口调整后可能出现 `QINIU_UPSTREAM_ERROR` / `QINIU_ERROR` 或字段缺失。资源包可能存在 `GB`、`万次` 等不同计量单位，看板主卡片只按一个主单位汇总，不会跨单位相加；当月用量与资源包实际状态请以七牛云控制台为准。无头模式只展示微信登录二维码，账号密码 / 短信验证码登录请设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口操作。
+- 当前每个平台只支持单账户 / 单 API Key；WorkBuddy、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS 与七牛云各自使用独立 Playwright Profile。
 - 成功快照只保存在内存，未持久化历史样本；服务重启后 Playwright 如有登录 Profile 会自动重新采集，扩展模式需要重新同步。
 - 优先快照超过有效期未更新会标记为过期；扩展模式需要再次点击扩展同步，Playwright 模式按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
 - Playwright 需要运行后端的环境安装 Chrome/Edge（`playwright-core` 不自带浏览器）；首次登录需要扫描二维码，二维码默认 8 分钟过期。
@@ -680,6 +748,10 @@ docs/
 | 豆包工作提示「二维码失效」或扫码后未登录成功 | 二维码有效期约 60 秒，扫描后需要在手机上点击确认登录；若手机确认期间出现 `2156`/`2157` 服务繁忙，后端会保留当前二维码继续等待，此时请改用**已登录的抖音 App** 扫描同一张二维码完成身份验证（豆包账号通用）；若出现 `2046` 请在手机抖音 App 按提示完成安全验证。超时后后端会自动刷新二维码并更新面板。若仍失败，请查看 `.secrets/doubao-work-login-debug.log` 中 `qrconnect_response` / `qrconnect_transient` 的 `status` / `error_code` / `description`，并确认手机与电脑网络正常、时间准确；点击「刷新二维码」或「重新扫码登录」重试。如本机 Trae 已登录同一豆包账号，点击登录时会自动复用已有豆包登录态，无需扫码 |
 | 豆包工作登录态失效 | 在豆包工作标签页点击「重新扫码登录」，使用豆包 / 飞书 App 重新扫码 |
 | 豆包工作卡片提示接口异常或缺少批次明细 | 豆包额度管理页接口可能调整了参数或返回结构；重新扫码或稍后重试，并前往 `www.doubao.com/member/quota-management` 核对 |
+| 七牛云登录页显示账号密码而不是二维码 | 无头模式会自动点击「微信登录」并等待 `img.qr_code_img` 二维码元素；若页面加载慢或改版，点击「刷新登录页」重试，或设置 `PLAYWRIGHT_HEADLESS=false` 在可见窗口手动登录 |
+| 七牛云粘贴 Cookie 提示「Set-Cookie 响应头」 | 复制到了 Response Headers。请在 Network 里选中返回 200 的 `portal.qiniu.com` 请求，从 **Request Headers** 复制完整 `Cookie` 再粘贴 |
+| 七牛云提示登录态失效 / `QINIU_AUTH_REQUIRED` | Cookie 已过期或扫码登录失效：看板会清空快照并回到登录/接入页。重新微信扫码登录，或从已登录控制台重新复制 Cookie 粘贴；也可先点击「清除凭据」清理旧会话 |
+| 七牛云卡片提示「当月资源包用量暂不可用」 | `/respack/month-overview` 接口暂时失败，资源包余量与明细仍会显示；稍后点击右上角「刷新额度」重试，并在七牛云财务中心核对当月用量 |
 | 手动 Cookie 提示「登录态无效或已失效」 | 确认 Cookie 来自返回 200 的 `get-user-resource-summary` 请求的 **Request Headers**，且包含 `session` / `session_2`；若浏览器页面正常但服务端仍返回 401，请改用 Playwright 或浏览器扩展 |
 | 手动 Cookie 提示「Cookie 中缺少登录会话」 | 复制到了统计/路由 Cookie，请按“手动 Cookie”步骤重新复制完整请求 Cookie |
 

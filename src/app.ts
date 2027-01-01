@@ -42,6 +42,11 @@ import {
   type AntDigitalCookieSource,
 } from "./providers/antdigital/cookie.js";
 import {
+  looksLikeSetCookieHeader as looksLikeQiniuSetCookieHeader,
+  normalizeQiniuCookie,
+  type QiniuCookieSource,
+} from "./providers/qiniu/cookie.js";
+import {
   CookieFileError,
   clearCookieFile,
   saveCookieToFile,
@@ -51,6 +56,8 @@ import type { PlaywrightController } from "./services/playwright-collector.js";
 import type { DeepSeekService } from "./services/deepseek-service.js";
 import type { AntDigitalService } from "./services/antdigital-service.js";
 import type { AntDigitalPlaywrightController } from "./services/antdigital-playwright-collector.js";
+import type { QiniuPlaywrightController } from "./services/qiniu-playwright-collector.js";
+import type { QiniuService } from "./services/qiniu-service.js";
 import type { QoderPlaywrightController } from "./services/qoder-playwright-collector.js";
 import type { QoderService } from "./services/qoder-service.js";
 import type { DoubaoWorkPlaywrightController } from "./services/doubao-work-playwright-collector.js";
@@ -67,6 +74,8 @@ export interface BuildAppOptions {
   deepseek?: DeepSeekService;
   antdigitalService?: AntDigitalService;
   antdigitalPlaywright?: AntDigitalPlaywrightController;
+  qiniuService?: QiniuService;
+  qiniuPlaywright?: QiniuPlaywrightController;
   traeService?: TraeService;
   traePlaywright?: TraePlaywrightController;
   qoderService?: QoderService;
@@ -79,6 +88,9 @@ export interface BuildAppOptions {
   workbuddyCookieSource?: CookieSource;
   deepseekKeySource?: DeepSeekApiKeySource & { setApiKey?(value: string | null): void };
   antdigitalCookieSource?: AntDigitalCookieSource & {
+    setCredential?(value: string | null): void;
+  };
+  qiniuCookieSource?: QiniuCookieSource & {
     setCredential?(value: string | null): void;
   };
   qoderCookieSource?: QoderCookieSource & { setCredential?(value: string | null): void };
@@ -451,6 +463,143 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
     app.post("/api/antdigital/playwright/sync", async (_request, reply) =>
       sendEnvelope(reply, await antdigitalPlaywright.syncNow()),
+    );
+  }
+
+  const qiniu = options.qiniuService;
+  const qiniuPlaywright = options.qiniuPlaywright;
+  if (qiniu) {
+    app.get("/api/qiniu/quota", async (_request, reply) =>
+      sendEnvelope(reply, await qiniu.getQuota()),
+    );
+
+    app.post("/api/qiniu/refresh", async (_request, reply) => {
+      if (qiniuPlaywright) {
+        const cookie = await options.qiniuCookieSource
+          ?.getCookie()
+          .catch(() => null);
+        if (cookie) {
+          return sendEnvelope(reply, await qiniu.getQuota({ force: true }));
+        }
+        return sendEnvelope(reply, await qiniuPlaywright.syncNow());
+      }
+      return sendEnvelope(reply, await qiniu.getQuota({ force: true }));
+    });
+
+    app.post("/api/qiniu/cookie", { bodyLimit: 1_000_000 }, async (request, reply) => {
+      const raw = readCookieFromBody(request.body);
+      if (!raw) {
+        return cookieErrorReply(
+          reply,
+          "QINIU_COOKIE_EMPTY",
+          "请在输入框粘贴七牛云控制台的完整 Cookie 请求头。",
+        );
+      }
+      if (looksLikeQiniuSetCookieHeader(raw)) {
+        return cookieErrorReply(
+          reply,
+          "QINIU_COOKIE_INVALID",
+          "复制的是 Set-Cookie 响应头（含 expires / domain / path 等属性），不是 Request Headers 里的完整 Cookie，请重新复制。",
+        );
+      }
+      const header = normalizeQiniuCookie(raw);
+      if (!header) {
+        return cookieErrorReply(
+          reply,
+          "QINIU_COOKIE_INVALID",
+          "Cookie 中没有有效的 key=value 登录态，请从 portal.qiniu.com 的接口请求头复制完整 Cookie。",
+        );
+      }
+      try {
+        const saved = await saveCookieToFile(
+          options.config.qiniuCookieFile,
+          header,
+          normalizeQiniuCookie,
+        );
+        await qiniuPlaywright?.clearCredentials?.().catch(() => undefined);
+        options.qiniuCookieSource?.setCredential?.(header);
+        qiniu.clearSnapshot();
+        let quota = qiniuPlaywright
+          ? await qiniuPlaywright.syncNow().catch(() => null)
+          : await qiniu.getQuota({ force: true });
+        if (!quota) {
+          quota = await qiniu.getQuota();
+        }
+        if (qiniuPlaywright && quota.status !== "ok") {
+          qiniu.clearSnapshot();
+        }
+        return reply.send({ ok: true, saved: true, pairs: saved.pairs, quota });
+      } catch (error) {
+        if (error instanceof CookieFileError) {
+          return cookieErrorReply(reply, `QINIU_${error.code}`, error.message);
+        }
+        return cookieErrorReply(
+          reply,
+          "QINIU_COOKIE_WRITE_FAILED",
+          error instanceof Error ? error.message : "写入七牛云 Cookie 文件失败。",
+        );
+      }
+    });
+
+    app.delete("/api/qiniu/cookie", async (_request, reply) => {
+      options.qiniuCookieSource?.setCredential?.(null);
+      await clearCookieFile(options.config.qiniuCookieFile);
+      await qiniuPlaywright?.clearCredentials?.().catch(() => undefined);
+      qiniu.clearSnapshot();
+      return reply.send({ ok: true, cleared: true });
+    });
+  }
+
+  if (qiniuPlaywright) {
+    app.get("/api/qiniu/playwright/status", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send(qiniuPlaywright.getStatus());
+    });
+
+    app.post("/api/qiniu/playwright/login/start", async (request, reply) => {
+      const body =
+        request.body && typeof request.body === "object"
+          ? (request.body as { reset?: unknown })
+          : {};
+      const reset = body.reset === true;
+      reply.header("cache-control", "no-store");
+      try {
+        if (reset) {
+          options.qiniuCookieSource?.setCredential?.(null);
+          await clearCookieFile(options.config.qiniuCookieFile);
+          qiniu?.clearSnapshot();
+        }
+        return reply.send(await qiniuPlaywright.startLogin({ reset }));
+      } catch (error) {
+        return reply.status(500).send({
+          error: {
+            code: "QINIU_PLAYWRIGHT_LOGIN_START_FAILED",
+            message:
+              error instanceof Error
+                ? error.message
+                : "启动七牛云 Playwright 登录失败。",
+          },
+        });
+      }
+    });
+
+    app.post("/api/qiniu/playwright/login/cancel", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send(await qiniuPlaywright.cancelLogin());
+    });
+
+    app.get("/api/qiniu/playwright/login/screenshot", async (_request, reply) => {
+      const screenshot = qiniuPlaywright.getScreenshot();
+      if (!screenshot) {
+        return reply.status(404).send({ error: "screenshot_not_available" });
+      }
+      reply.header("content-type", "image/png");
+      reply.header("cache-control", "no-store");
+      return reply.send(screenshot.buffer);
+    });
+
+    app.post("/api/qiniu/playwright/sync", async (_request, reply) =>
+      sendEnvelope(reply, await qiniuPlaywright.syncNow()),
     );
   }
 

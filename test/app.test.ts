@@ -12,6 +12,7 @@ import type {
 } from "../src/services/playwright-collector.js";
 import { DeepSeekService } from "../src/services/deepseek-service.js";
 import { AntDigitalService } from "../src/services/antdigital-service.js";
+import { QiniuService } from "../src/services/qiniu-service.js";
 import type { DoubaoWorkPlaywrightController } from "../src/services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "../src/services/doubao-work-service.js";
 import { TraeService } from "../src/services/trae-service.js";
@@ -23,6 +24,7 @@ import type { LoomyPlaywrightController } from "../src/services/loomy-playwright
 import { LoomyService } from "../src/services/loomy-service.js";
 import { normalizeLoomySnapshot } from "../src/providers/loomy/normalize.js";
 import { normalizeAntDigitalSnapshot } from "../src/providers/antdigital/normalize.js";
+import { normalizeQiniuSnapshot } from "../src/providers/qiniu/normalize.js";
 import { normalizeDoubaoWorkSnapshot } from "../src/providers/doubao-work/normalize.js";
 import { normalizeTraeSnapshot } from "../src/providers/trae/normalize.js";
 import { QuotaService } from "../src/services/quota-service.js";
@@ -30,6 +32,8 @@ import type { CookieSource } from "../src/providers/workbuddy/cookie.js";
 import type { DeepSeekApiKeySource } from "../src/providers/deepseek/api-key.js";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
 import type { AntDigitalPlaywrightController } from "../src/services/antdigital-playwright-collector.js";
+import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
+import type { QiniuPlaywrightController } from "../src/services/qiniu-playwright-collector.js";
 import type { QoderCookieSource } from "../src/providers/qoder/cookie.js";
 import type { DoubaoWorkCookieSource } from "../src/providers/doubao-work/cookie.js";
 import type { LoomyCookieSource } from "../src/providers/loomy/cookie.js";
@@ -66,6 +70,11 @@ function createTestApp(
     antdigitalService?: AntDigitalService;
     antdigitalPlaywright?: AntDigitalPlaywrightController;
     antdigitalCookieSource?: AntDigitalCookieSource & {
+      setCredential?(value: string | null): void;
+    };
+    qiniuService?: QiniuService;
+    qiniuPlaywright?: QiniuPlaywrightController;
+    qiniuCookieSource?: QiniuCookieSource & {
       setCredential?(value: string | null): void;
     };
     workbuddyCookieSource?: CookieSource;
@@ -108,6 +117,9 @@ function createTestApp(
     antdigitalProfileDir: "/tmp/quota-radar-test-antdigital-profile",
     antdigitalCookieFile: "/tmp/quota-radar-test-antdigital.cookie",
     antdigitalCookieEnv: undefined,
+    qiniuProfileDir: "/tmp/quota-radar-test-qiniu-profile",
+    qiniuCookieFile: "/tmp/quota-radar-test-qiniu.cookie",
+    qiniuCookieEnv: undefined,
     playwrightHeadless: true,
     playwrightChannel: "chrome",
     playwrightExecutablePath: undefined,
@@ -145,6 +157,11 @@ function createTestApp(
       : {}),
     ...(options.antdigitalCookieSource
       ? { antdigitalCookieSource: options.antdigitalCookieSource }
+      : {}),
+    ...(options.qiniuService ? { qiniuService: options.qiniuService } : {}),
+    ...(options.qiniuPlaywright ? { qiniuPlaywright: options.qiniuPlaywright } : {}),
+    ...(options.qiniuCookieSource
+      ? { qiniuCookieSource: options.qiniuCookieSource }
       : {}),
     ...(options.qoderCookieSource ? { qoderCookieSource: options.qoderCookieSource } : {}),
     ...(options.doubaoWorkCookieSource
@@ -240,6 +257,73 @@ function createTestAntDigital() {
   return new AntDigitalService({
     cookieSource,
     fetcher: { fetchQuota: vi.fn(async () => createAntDigitalRaw()) },
+    cacheTtlMs: 60_000,
+  });
+}
+
+function createQiniuRaw() {
+  return {
+    respackList: {
+      records: [
+        {
+          unique_key: "qn-pack-1",
+          respack_name: "标准存储资源包",
+          quantity: 1,
+          total_amount: 100,
+          used_amount: 40,
+          respack_unit: "GB",
+          status: "RESPACK_STATUS_IN_USE",
+          expiration_start: 1798786800,
+          expiration_end: 1799996400,
+          policy: "CARRY_OVER_POLICY_BIND_TO_END",
+          item_name: "标准存储",
+          item_code: "storage_standard",
+          zone_name: "华东-浙江",
+          available_time: "全天",
+          order_hash: "order-qn-1",
+        },
+        {
+          unique_key: "qn-pack-2",
+          respack_name: "CDN 流量包",
+          total_amount: 50,
+          used_amount: 0,
+          respack_unit: "GB",
+          status: "RESPACK_STATUS_UNUSED",
+          item_name: "CDN 流量",
+          order_hash: "order-qn-2",
+        },
+      ],
+      total: 2,
+      loaded: 2,
+    },
+    monthOverview: {
+      records: [
+        {
+          unique_key: "qn-month-1",
+          item_name: "标准存储",
+          zone_name: "华东-浙江",
+          available_time: "全天",
+          respack_unit: "GB",
+          total_surplus: 110,
+          month_used: 40,
+          month_remain: 110,
+        },
+      ],
+      total: 1,
+      loaded: 1,
+    },
+    monthOverviewError: null,
+  };
+}
+
+function createTestQiniu() {
+  const cookieSource = {
+    getCookie: vi.fn(async () => "session=ok"),
+    describe: () => "test-qiniu-cookie",
+  };
+  return new QiniuService({
+    cookieSource,
+    fetcher: { fetchQuota: vi.fn(async () => createQiniuRaw()) },
     cacheTtlMs: 60_000,
   });
 }
@@ -958,6 +1042,352 @@ describe("QuotaRadar HTTP app", () => {
     expect(cleared.statusCode).toBe(200);
     expect(controller.clearCredentials).toHaveBeenCalledTimes(2);
     await rm(cookieFile, { force: true });
+  });
+
+  it("serves Qiniu quota envelopes and force-refreshes on POST", async () => {
+    const qiniuService = createTestQiniu();
+    const { app } = createTestApp({ qiniuService });
+
+    const first = await app.inject({ method: "GET", url: "/api/qiniu/quota" });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(first.body)).toMatchObject({
+      status: "ok",
+      cached: false,
+      stale: false,
+      snapshot: {
+        provider: "qiniu",
+        providerLabel: "七牛云",
+        totalPacks: 2,
+        activePacks: 2,
+        inUsePacks: 1,
+        primaryUnit: "GB",
+        bucket: {
+          key: "qiniu:respack:GB",
+          category: "included_allowance",
+          unit: "GB",
+          limit: 150,
+          used: 40,
+          remaining: 110,
+          source: "web_session",
+          confidence: "exact",
+        },
+        packs: [
+          { id: "qn-pack-1", status: "IN_USE", statusLabel: "使用中", remaining: 60 },
+          { id: "qn-pack-2", status: "UNUSED", statusLabel: "未开始", remaining: 50 },
+        ],
+        monthOverview: [
+          { id: "qn-month-1", itemName: "标准存储", monthUsed: 40, monthRemain: 110 },
+        ],
+      },
+    });
+
+    const second = await app.inject({ method: "GET", url: "/api/qiniu/quota" });
+    expect(JSON.parse(second.body)).toMatchObject({ status: "ok", cached: true });
+
+    const refresh = await app.inject({ method: "POST", url: "/api/qiniu/refresh" });
+    expect(refresh.statusCode).toBe(200);
+    expect(JSON.parse(refresh.body)).toMatchObject({ status: "ok", cached: false });
+  });
+
+  it("does not register Qiniu routes when no service is provided", async () => {
+    const { app } = createTestApp();
+    const quota = await app.inject({ method: "GET", url: "/api/qiniu/quota" });
+    const cookie = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: { cookie: "session=ok" },
+    });
+    const status = await app.inject({ method: "GET", url: "/api/qiniu/playwright/status" });
+    expect(quota.statusCode).toBe(404);
+    expect(cookie.statusCode).toBe(404);
+    expect(status.statusCode).toBe(404);
+  });
+
+  it("saves, validates, rejects and clears Qiniu cookies through the dashboard routes", async () => {
+    const { rm, readFile } = await import("node:fs/promises");
+    const cookieFile = "/tmp/quota-radar-test-qiniu.cookie";
+    await rm(cookieFile, { force: true });
+    let currentCookie: string | null = "session=old";
+    const cookieSource = {
+      getCookie: vi.fn(async () => currentCookie),
+      describe: () => "test-qiniu-cookie",
+      setCredential: vi.fn((value: string | null) => {
+        currentCookie = value;
+      }),
+    };
+    const fetchQuota = vi.fn(async (cookie: string) => {
+      if (cookie.includes("session=bad")) {
+        throw new ProviderError("AUTH_REQUIRED", "七牛云登录态已失效或 Cookie 无效。", {
+          httpStatus: 401,
+          retryable: false,
+        });
+      }
+      return createQiniuRaw();
+    });
+    const qiniuService = new QiniuService({
+      cookieSource,
+      fetcher: { fetchQuota },
+      cacheTtlMs: 60_000,
+    });
+    const { app } = createTestApp({ qiniuService, qiniuCookieSource: cookieSource });
+
+    const initial = await app.inject({ method: "GET", url: "/api/qiniu/quota" });
+    expect(JSON.parse(initial.body).status).toBe("ok");
+
+    const empty = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: { cookie: "   " },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(JSON.parse(empty.body).error.code).toBe("QINIU_COOKIE_EMPTY");
+
+    const setCookie = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: {
+        cookie: "session=abc; expires=Wed, 07 Jan 2027 19:09:35 GMT; domain=.qiniu.com; path=/; secure",
+      },
+    });
+    expect(setCookie.statusCode).toBe(400);
+    expect(JSON.parse(setCookie.body).error.code).toBe("QINIU_COOKIE_INVALID");
+
+    const invalidShape = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: { cookie: "not-a-cookie-header" },
+    });
+    expect(invalidShape.statusCode).toBe(400);
+    expect(JSON.parse(invalidShape.body).error.code).toBe("QINIU_COOKIE_INVALID");
+
+    const saved = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: { cookie: "Cookie: session=new; qiniu_token=1" },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(JSON.parse(saved.body)).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "ok", snapshot: { provider: "qiniu" } },
+    });
+    expect(fetchQuota).toHaveBeenLastCalledWith("session=new; qiniu_token=1");
+    expect(cookieSource.setCredential).toHaveBeenCalledWith("session=new; qiniu_token=1");
+    expect(await readFile(cookieFile, "utf8")).toContain("session=new; qiniu_token=1");
+
+    const expired = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: { cookie: "session=bad" },
+    });
+    expect(expired.statusCode).toBe(200);
+    expect(JSON.parse(expired.body)).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "auth_required", snapshot: null },
+    });
+    const afterExpired = await app.inject({ method: "GET", url: "/api/qiniu/quota" });
+    expect(JSON.parse(afterExpired.body)).toMatchObject({
+      status: "auth_required",
+      snapshot: null,
+    });
+
+    const cleared = await app.inject({ method: "DELETE", url: "/api/qiniu/cookie" });
+    expect(cleared.statusCode).toBe(200);
+    expect(JSON.parse(cleared.body)).toEqual({ ok: true, cleared: true });
+    expect(cookieSource.setCredential).toHaveBeenCalledWith(null);
+    await expect(readFile(cookieFile, "utf8")).rejects.toThrow();
+    const after = await app.inject({ method: "GET", url: "/api/qiniu/quota" });
+    expect(JSON.parse(after.body)).toMatchObject({
+      status: "not_configured",
+      snapshot: null,
+      error: { code: "QINIU_NOT_CONFIGURED" },
+    });
+    await rm(cookieFile, { force: true });
+  });
+
+  it("serves Qiniu Playwright login, screenshot and sync routes and clears saved cookie on reset", async () => {
+    const { rm, access } = await import("node:fs/promises");
+    const cookieFile = "/tmp/quota-radar-test-qiniu.cookie";
+    await rm(cookieFile, { force: true });
+    await (await import("node:fs/promises")).writeFile(cookieFile, "session=stale", "utf8");
+    let currentCookie: string | null = "session=stale";
+    const cookieSource = {
+      getCookie: vi.fn(async () => currentCookie),
+      describe: () => "test-qiniu-cookie",
+      setCredential: vi.fn((value: string | null) => {
+        currentCookie = value;
+      }),
+    };
+    const status = {
+      loggedIn: false,
+      loginState: "idle" as const,
+      loginActive: false,
+      syncing: false,
+      message: null,
+      error: null,
+      hasScreenshot: false,
+      screenshotVersion: null,
+      lastSyncAt: null,
+      lastError: null,
+      pollSeconds: 300,
+      headless: true,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const waitingStatus = {
+      ...status,
+      loginState: "waiting_login" as const,
+      loginActive: true,
+      hasScreenshot: true,
+      screenshotVersion: 1,
+      message: "请使用微信扫描二维码登录七牛云。",
+    };
+    const syncEnvelope = {
+      status: "not_configured" as const,
+      snapshot: null,
+      stale: false,
+      cached: false,
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      error: { code: "QINIU_NOT_CONFIGURED", message: "尚未登录。" },
+    };
+    const controller: QiniuPlaywrightController = {
+      getStatus: vi.fn(() => status),
+      startLogin: vi.fn(async () => waitingStatus),
+      cancelLogin: vi.fn(async () => status),
+      getScreenshot: vi.fn(() => ({ buffer: Buffer.from([1, 2, 3, 4]), version: 1 })),
+      syncNow: vi.fn(async () => syncEnvelope),
+      startAutoSync: vi.fn(),
+      close: vi.fn(async () => undefined),
+      clearCredentials: vi.fn(async () => undefined),
+    };
+    const qiniuService = new QiniuService({
+      cookieSource,
+      fetcher: { fetchQuota: vi.fn(async () => createQiniuRaw()) },
+      cacheTtlMs: 60_000,
+    });
+    const { app } = createTestApp({
+      qiniuService,
+      qiniuPlaywright: controller,
+      qiniuCookieSource: cookieSource,
+    });
+
+    const statusResponse = await app.inject({
+      method: "GET",
+      url: "/api/qiniu/playwright/status",
+    });
+    expect(statusResponse.statusCode).toBe(200);
+    expect(statusResponse.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(statusResponse.body)).toMatchObject({
+      loggedIn: false,
+      loginState: "idle",
+    });
+
+    const startResponse = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/playwright/login/start",
+      payload: { reset: true },
+    });
+    expect(startResponse.statusCode).toBe(200);
+    expect(cookieSource.setCredential).toHaveBeenCalledWith(null);
+    await expect(access(cookieFile)).rejects.toThrow();
+    expect(controller.startLogin).toHaveBeenCalledWith({ reset: true });
+    expect(JSON.parse(startResponse.body)).toMatchObject({
+      loginState: "waiting_login",
+      loginActive: true,
+      hasScreenshot: true,
+    });
+
+    const screenshotResponse = await app.inject({
+      method: "GET",
+      url: "/api/qiniu/playwright/login/screenshot",
+    });
+    expect(screenshotResponse.statusCode).toBe(200);
+    expect(screenshotResponse.headers["content-type"]).toBe("image/png");
+    expect(screenshotResponse.rawPayload).toEqual(Buffer.from([1, 2, 3, 4]));
+
+    const cancelResponse = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/playwright/login/cancel",
+    });
+    expect(cancelResponse.statusCode).toBe(200);
+    expect(controller.cancelLogin).toHaveBeenCalled();
+
+    const syncResponse = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/playwright/sync",
+    });
+    expect(syncResponse.statusCode).toBe(200);
+    expect(controller.syncNow).toHaveBeenCalled();
+    expect(JSON.parse(syncResponse.body)).toMatchObject({ status: "not_configured" });
+    await rm(cookieFile, { force: true });
+  });
+
+  it("clears Qiniu Playwright credentials before saving a new cookie and on credential clear", async () => {
+    const { rm, writeFile } = await import("node:fs/promises");
+    const cookieFile = "/tmp/quota-radar-test-qiniu.cookie";
+    await rm(cookieFile, { force: true });
+    let currentCookie: string | null = null;
+    const cookieSource = {
+      getCookie: vi.fn(async () => currentCookie),
+      describe: () => "test-qiniu-cookie",
+      setCredential: vi.fn((value: string | null) => {
+        currentCookie = value;
+      }),
+    };
+    const qiniuService = new QiniuService({
+      cookieSource,
+      fetcher: { fetchQuota: vi.fn(async () => createQiniuRaw()) },
+      cacheTtlMs: 60_000,
+    });
+    const snapshot = normalizeQiniuSnapshot(createQiniuRaw(), new Date());
+    const controller: QiniuPlaywrightController = {
+      getStatus: vi.fn(() => ({
+        loggedIn: true,
+        loginState: "authenticated",
+        loginActive: false,
+      })),
+      startLogin: vi.fn(async () => ({
+        loggedIn: true,
+        loginState: "authenticated",
+        loginActive: false,
+      })),
+      cancelLogin: vi.fn(async () => ({
+        loggedIn: true,
+        loginState: "authenticated",
+        loginActive: false,
+      })),
+      getScreenshot: vi.fn(() => null),
+      syncNow: vi.fn(async () => qiniuService.acceptDirectSnapshot(snapshot)),
+      startAutoSync: vi.fn(),
+      close: vi.fn(async () => undefined),
+      clearCredentials: vi.fn(async () => undefined),
+    };
+    const { app } = createTestApp({
+      qiniuService,
+      qiniuPlaywright: controller,
+      qiniuCookieSource: cookieSource,
+    });
+
+    const saved = await app.inject({
+      method: "POST",
+      url: "/api/qiniu/cookie",
+      payload: { cookie: "session=renewed; qiniu_token=1" },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(JSON.parse(saved.body)).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "ok", snapshot: { provider: "qiniu" } },
+    });
+    expect(controller.clearCredentials).toHaveBeenCalledTimes(1);
+    expect(controller.syncNow).toHaveBeenCalledTimes(1);
+
+    const cleared = await app.inject({ method: "DELETE", url: "/api/qiniu/cookie" });
+    expect(cleared.statusCode).toBe(200);
+    expect(controller.clearCredentials).toHaveBeenCalledTimes(2);
+    await rm(cookieFile, { force: true });
+    void writeFile;
   });
 
   it("serves Trae quota envelopes from ingested snapshots", async () => {

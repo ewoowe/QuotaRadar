@@ -6,11 +6,15 @@ import { DoubaoWorkCookieSource } from "./providers/doubao-work/cookie.js";
 import { DeepSeekClient } from "./providers/deepseek/client.js";
 import { AntDigitalClient } from "./providers/antdigital/client.js";
 import { AntDigitalCookieSource } from "./providers/antdigital/cookie.js";
+import { QiniuClient } from "./providers/qiniu/client.js";
+import { QiniuCookieSource } from "./providers/qiniu/cookie.js";
 import { WorkBuddyClient } from "./providers/workbuddy/client.js";
 import { WorkBuddyCookieSource } from "./providers/workbuddy/cookie.js";
 import { DeepSeekService } from "./services/deepseek-service.js";
 import { AntDigitalService } from "./services/antdigital-service.js";
 import { AntDigitalPlaywrightCollector } from "./services/antdigital-playwright-collector.js";
+import { QiniuPlaywrightCollector } from "./services/qiniu-playwright-collector.js";
+import { QiniuService } from "./services/qiniu-service.js";
 import { DoubaoWorkPlaywrightCollector } from "./services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "./services/doubao-work-service.js";
 import { LoomyDirectClient } from "./providers/loomy/client.js";
@@ -89,6 +93,29 @@ async function main(): Promise<void> {
     cookieSource: antdigitalCookieSource,
   });
 
+  const qiniuCookieSource = new QiniuCookieSource({
+    file: config.qiniuCookieFile,
+    cookie: config.qiniuCookieEnv,
+  });
+  const qiniuClient = new QiniuClient();
+  const qiniu = new QiniuService({
+    cookieSource: qiniuCookieSource,
+    fetcher: qiniuClient,
+    cacheTtlMs: config.cacheTtlMs,
+    ingestStaleAfterMs,
+  });
+  const qiniuPlaywright = new QiniuPlaywrightCollector({
+    profileDir: config.qiniuProfileDir,
+    headless: config.playwrightHeadless,
+    channel: config.playwrightChannel,
+    executablePath: config.playwrightExecutablePath,
+    pollIntervalMs: config.playwrightPollMs,
+    loginTimeoutMs: config.playwrightLoginTimeoutMs,
+    qiniuService: qiniu,
+    fetcher: qiniuClient,
+    cookieSource: qiniuCookieSource,
+  });
+
   const traeService = new TraeService({ ingestStaleAfterMs });
   const traePlaywright = new TraePlaywrightCollector({
     profileDir: config.traeProfileDir,
@@ -165,6 +192,8 @@ async function main(): Promise<void> {
     deepseek,
     antdigitalService: antdigital,
     antdigitalPlaywright,
+    qiniuService: qiniu,
+    qiniuPlaywright,
     traeService,
     traePlaywright,
     qoderService,
@@ -177,6 +206,7 @@ async function main(): Promise<void> {
     workbuddyCookieSource: cookieSource,
     deepseekKeySource,
     antdigitalCookieSource,
+    qiniuCookieSource,
     qoderCookieSource,
     doubaoWorkCookieSource,
     loomyCookieSource,
@@ -190,6 +220,7 @@ async function main(): Promise<void> {
       traePlaywright.close(),
       qoderPlaywright.close(),
       antdigitalPlaywright.close(),
+      qiniuPlaywright.close(),
       doubaoWorkPlaywright.close(),
       loomyPlaywright.close(),
     ]).then(
@@ -206,6 +237,7 @@ async function main(): Promise<void> {
   traePlaywright.startAutoSync();
   qoderPlaywright.startAutoSync();
   antdigitalPlaywright.startAutoSync();
+  qiniuPlaywright.startAutoSync();
   doubaoWorkPlaywright.startAutoSync();
   loomyPlaywright.startAutoSync();
   app.log.info(
@@ -215,6 +247,8 @@ async function main(): Promise<void> {
       deepseekAuthSource: deepseekKeySource.describe(),
       antdigitalProfileDir: config.antdigitalProfileDir,
       antdigitalCookieSource: antdigitalCookieSource.describe(),
+      qiniuProfileDir: config.qiniuProfileDir,
+      qiniuCookieSource: qiniuCookieSource.describe(),
       cacheTtlSeconds: config.cacheTtlMs / 1000,
       playwrightProfileDir: config.workbuddyProfileDir,
       traeProfileDir: config.traeProfileDir,
