@@ -102,12 +102,12 @@
     </header>
 
     <div class="workspace">
-      <aside class="platform-sidebar" aria-label="平台导航">
-        <p class="sidebar-label">平台</p>
-        <nav class="platform-tabs" id="platform-tabs" aria-label="平台列表"></nav>
+      <aside class="platform-sidebar" aria-label="页面导航">
+        <p class="sidebar-label">导航</p>
+        <nav class="platform-tabs" id="platform-tabs" aria-label="首页与平台列表"></nav>
         <div class="sidebar-tip">
           <span class="sidebar-tip-title">持续同步</span>
-          <p>切换平台只改变当前视图；可在左侧列表行中单独开启或关闭平台，拖动行右侧手柄可调整同组顺序。</p>
+          <p>首页概览汇总今日 / 本周到期与各平台状态；切换平台只改变当前视图；可在左侧列表行中单独开启或关闭平台，拖动行右侧手柄可调整同组顺序。</p>
         </div>
       </aside>
 
@@ -117,7 +117,7 @@
             <p class="eyebrow">MULTI-PLATFORM QUOTA RADAR</p>
             <h1>让每一分额度，<br /><span class="grad">都清清楚楚。</span></h1>
           <p class="hero-copy">
-            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分、蚂蚁数科 MaaS Credits、七牛云资源包余量与火山方舟模型免费额度，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
+            首页概览按今日、明日、三日、本周内、未来一周与本月内六个时间窗口汇总即将到期的额度，同时展示各平台接入状态与余额；也可以从左侧切换到 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分、蚂蚁数科 MaaS Credits、七牛云资源包、火山方舟模型免费额度与 DeepSeek 官方账户余额，不用再反复打开各个平台。
           </p>
           </div>
           <div class="hero-actions">
@@ -135,6 +135,16 @@
             </button>
             <p class="hero-hint" id="last-checked">正在准备首次同步…</p>
           </div>
+        </section>
+
+        <section
+          class="overview-panel"
+          id="overview-panel"
+          data-overview-panel
+          role="tabpanel"
+          aria-labelledby="tab-overview"
+        >
+          <div id="overview-root" class="overview-root" aria-live="polite"></div>
         </section>
 
         <div id="platform-panels"></div>

@@ -455,6 +455,8 @@ describe("QuotaRadar HTTP app", () => {
     expect(index.body).toContain("QuotaRadar");
     expect(index.body).toContain('id="platform-tabs"');
     expect(index.body).toContain('id="platform-panels"');
+    expect(index.body).toContain('id="overview-panel"');
+    expect(index.body).toContain('id="overview-root"');
     expect(index.body).toContain('type="module"');
 
     const script = await app.inject({ method: "GET", url: "/app.js" });
@@ -463,6 +465,7 @@ describe("QuotaRadar HTTP app", () => {
 
     for (const modulePath of [
       "/js/core/app-shell.js",
+      "/js/core/overview.js",
       "/js/core/platform-order.js",
       "/js/core/runtime.js",
       "/js/core/view.js",

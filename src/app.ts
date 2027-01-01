@@ -101,6 +101,10 @@ const WEB_ASSETS: Readonly<Record<string, WebAsset>> = {
     file: "js/core/platform-order.js",
     contentType: "text/javascript; charset=utf-8",
   },
+  "/js/core/overview.js": {
+    file: "js/core/overview.js",
+    contentType: "text/javascript; charset=utf-8",
+  },
   "/js/core/runtime.js": {
     file: "js/core/runtime.js",
     contentType: "text/javascript; charset=utf-8",

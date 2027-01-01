@@ -1,6 +1,7 @@
 import { REFRESH_INTERVAL_MS, escapeHtml, formatDateTime } from "./utils.js";
 import { isBrowserWaiting } from "./browser-ui.js";
 import { createRuntime } from "./runtime.js";
+import { buildOverviewModel, updateOverviewView } from "./overview.js";
 import {
   PLATFORM_ORDER_STORAGE_KEY,
   clonePlatformOrder,
@@ -10,7 +11,10 @@ import {
 } from "./platform-order.js";
 
 const PLATFORM_STORAGE_KEY = "quota-radar:active-platform";
+const OVERVIEW_VIEW_ID = "overview";
 const THEME_STORAGE_KEY = "quota-radar:theme";
+const OVERVIEW_ICON_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.6" y="3.6" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.2" y="3.6" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="3.6" y="13.2" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.2" y="13.2" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/></svg>';
 const THEME_LABELS = {
   system: "跟随系统",
   light: "浅色",
@@ -142,9 +146,40 @@ const PLATFORM_GROUPS = [
   { key: "disabled", title: "未启动", empty: "暂无未启动平台" },
 ];
 
-function buildTabsHtml(platforms, platformOrder, platformEnabled, pendingToggles) {
+function buildOverviewTabHtml(active) {
+  return `<section class="platform-group overview-group" aria-label="首页概览">
+    <div class="overview-row${active ? " is-active" : ""}" data-overview-row>
+      <button
+        class="platform-tab overview-tab${active ? " is-active" : ""}"
+        type="button"
+        role="tab"
+        id="tab-overview"
+        aria-selected="${active ? "true" : "false"}"
+        aria-controls="overview-panel"
+        data-overview-tab
+        tabindex="${active ? "0" : "-1"}"
+      >
+        <span class="platform-tab-icon overview-tab-icon" aria-hidden="true">${OVERVIEW_ICON_SVG}</span>
+        <span class="platform-tab-copy">
+          <strong>首页概览</strong>
+          <span>到期提醒 · 平台状态</span>
+        </span>
+        <span class="platform-tab-status" id="overview-status-dot" aria-hidden="true"></span>
+      </button>
+    </div>
+  </section>`;
+}
+
+function buildTabsHtml(
+  platforms,
+  platformOrder,
+  platformEnabled,
+  pendingToggles,
+  activePlatform,
+) {
   const platformById = new Map(platforms.map((config) => [config.id, config]));
-  return PLATFORM_GROUPS.map((group) => {
+  const overviewHtml = buildOverviewTabHtml(activePlatform === OVERVIEW_VIEW_ID);
+  return overviewHtml + PLATFORM_GROUPS.map((group) => {
     const ids = Array.isArray(platformOrder?.[group.key])
       ? platformOrder[group.key]
       : [];
@@ -261,11 +296,26 @@ export async function startApp(platforms) {
     platformIds,
     (id) => platformEnabled.get(id) !== false,
   );
+
+  let activePlatform = OVERVIEW_VIEW_ID;
+  try {
+    const saved = window.localStorage.getItem(PLATFORM_STORAGE_KEY);
+    if (
+      saved === OVERVIEW_VIEW_ID ||
+      platforms.some((config) => config.id === saved)
+    ) {
+      activePlatform = saved;
+    }
+  } catch {
+    // Storage unavailable: keep the overview as the default view.
+  }
+
   tabsRoot.innerHTML = buildTabsHtml(
     platforms,
     platformOrder,
     platformEnabled,
     pendingToggles,
+    activePlatform,
   );
   panelsRoot.innerHTML = buildPanelsHtml(platforms);
 
@@ -281,16 +331,6 @@ export async function startApp(platforms) {
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-color-scheme: dark)")
       : null;
-
-  let activePlatform = "workbuddy";
-  try {
-    const saved = window.localStorage.getItem(PLATFORM_STORAGE_KEY);
-    if (platforms.some((config) => config.id === saved)) {
-      activePlatform = saved;
-    }
-  } catch {
-    // Storage unavailable: keep default platform.
-  }
 
   let lastLoadFinishedAt = 0;
 
@@ -356,12 +396,10 @@ export async function startApp(platforms) {
     return null;
   };
 
-  const activeRuntime = () => runtimeMap.get(activePlatform) || platforms[0];
+  const activeRuntime = () => runtimeMap.get(activePlatform) || null;
 
-  const updateHeader = () => {
-    const runtime = runtimeMap.get(activePlatform);
-    const enabled = Boolean(runtime && runtime.isEnabled());
-    const busy = Boolean(
+  const isRuntimeBusy = (runtime) =>
+    Boolean(
       runtime &&
         (runtime.state.loading ||
           runtime.state.busy ||
@@ -370,6 +408,34 @@ export async function startApp(platforms) {
           runtime.state.action === "save" ||
           runtime.state.action === "clear"),
     );
+
+  const updateHeader = () => {
+    if (activePlatform === OVERVIEW_VIEW_ID) {
+      const enabledRuntimes = [...runtimeMap.values()].filter((runtime) =>
+        runtime.isEnabled(),
+      );
+      const anyBusy = enabledRuntimes.some(isRuntimeBusy);
+      if (refreshButton) {
+        refreshButton.disabled =
+          !settingsReady || enabledRuntimes.length === 0 || anyBusy;
+        refreshButton.classList.toggle(
+          "is-loading",
+          settingsReady && enabledRuntimes.length > 0 && anyBusy,
+        );
+      }
+      if (refreshLabel) {
+        refreshLabel.textContent =
+          enabledRuntimes.length === 0
+            ? "暂无启用平台"
+            : anyBusy
+              ? "同步中…"
+              : "刷新全部额度";
+      }
+      return;
+    }
+    const runtime = runtimeMap.get(activePlatform);
+    const enabled = Boolean(runtime && runtime.isEnabled());
+    const busy = Boolean(enabled && isRuntimeBusy(runtime));
     if (refreshButton) {
       refreshButton.disabled = !settingsReady || !enabled || busy;
       refreshButton.classList.toggle("is-loading", settingsReady && enabled && busy);
@@ -438,6 +504,37 @@ export async function startApp(platforms) {
   const updateLastChecked = () => {
     updateTabs();
     if (!lastChecked) {
+      return;
+    }
+    if (activePlatform === OVERVIEW_VIEW_ID) {
+      const enabledRuntimes = [...runtimeMap.values()].filter((runtime) =>
+        runtime.isEnabled(),
+      );
+      if (enabledRuntimes.length === 0) {
+        lastChecked.textContent = "尚未启用任何平台 · 可在左侧打开平台开关";
+        return;
+      }
+      const synced = enabledRuntimes.filter(
+        (runtime) => runtime.state.envelope?.status === "ok",
+      );
+      let latest = 0;
+      for (const runtime of synced) {
+        const time = Date.parse(runtime.state.envelope?.snapshot?.fetchedAt ?? "");
+        if (!Number.isNaN(time) && time > latest) {
+          latest = time;
+        }
+      }
+      if (latest === 0) {
+        const syncing = enabledRuntimes.some(
+          (runtime) =>
+            isRuntimeBusy(runtime) || isBrowserWaiting(runtime.state.status),
+        );
+        lastChecked.textContent = syncing
+          ? "正在同步各平台额度…"
+          : `已启用 ${enabledRuntimes.length} 个平台 · 等待首次同步`;
+        return;
+      }
+      lastChecked.textContent = `已汇总 ${synced.length}/${enabledRuntimes.length} 个平台 · 最近同步 ${formatDateTime(new Date(latest).toISOString())}`;
       return;
     }
     const runtime = runtimeMap.get(activePlatform);
@@ -525,6 +622,7 @@ export async function startApp(platforms) {
     updateTabs();
     updateHeader();
     updateLastChecked();
+    updateOverview();
   };
 
   const startRuntimeRequests = (runtime) => {
@@ -616,10 +714,40 @@ export async function startApp(platforms) {
     startRuntimeRequests(runtime);
   };
 
+  const updateOverview = () => {
+    const root = document.getElementById("overview-root");
+    if (!root) {
+      return;
+    }
+    const configById = new Map(platforms.map((config) => [config.id, config]));
+    const seen = new Set();
+    const orderedPlatforms = [];
+    for (const id of [...platformOrder.enabled, ...platformOrder.disabled]) {
+      const config = configById.get(id);
+      if (config && !seen.has(id)) {
+        seen.add(id);
+        orderedPlatforms.push(config);
+      }
+    }
+    for (const config of platforms) {
+      if (!seen.has(config.id)) {
+        seen.add(config.id);
+        orderedPlatforms.push(config);
+      }
+    }
+    const model = buildOverviewModel(orderedPlatforms, runtimeMap, Date.now());
+    const dot = document.getElementById("overview-status-dot");
+    if (dot) {
+      setSingleStatusClass(dot, model.summary.sidebarTone);
+    }
+    updateOverviewView(root, model);
+  };
+
   const helpers = {
     updateHeader,
     updateTabs,
     updateLastChecked,
+    updateOverview,
     markLoadFinished() {
       lastLoadFinishedAt = Date.now();
     },
@@ -630,6 +758,7 @@ export async function startApp(platforms) {
   }
 
   const applyPlatformUi = () => {
+    const overviewActive = activePlatform === OVERVIEW_VIEW_ID;
     for (const tab of tabsRoot.querySelectorAll("[data-platform-tab]")) {
       const isActive = tab.getAttribute("data-platform-tab") === activePlatform;
       tab.classList.toggle("is-active", isActive);
@@ -642,13 +771,32 @@ export async function startApp(platforms) {
         row.getAttribute("data-platform-row") === activePlatform,
       );
     }
+    const overviewTab = document.getElementById("tab-overview");
+    overviewTab?.classList.toggle("is-active", overviewActive);
+    overviewTab?.setAttribute("aria-selected", overviewActive ? "true" : "false");
+    if (overviewTab) {
+      overviewTab.tabIndex = overviewActive ? 0 : -1;
+    }
+    tabsRoot
+      .querySelector("[data-overview-row]")
+      ?.classList.toggle("is-active", overviewActive);
     for (const panel of panelsRoot.querySelectorAll("[data-platform-panel]")) {
       const isActive = panel.getAttribute("data-platform-panel") === activePlatform;
       panel.hidden = !isActive;
       panel.classList.toggle("is-active", isActive);
     }
+    const overviewPanel = document.getElementById("overview-panel");
+    if (overviewPanel) {
+      overviewPanel.hidden = !overviewActive;
+      overviewPanel.classList.toggle("is-active", overviewActive);
+    }
+    const heroCopy = document.querySelector(".hero-copy");
+    if (heroCopy) {
+      heroCopy.hidden = !overviewActive;
+    }
     updateHeader();
     updateLastChecked();
+    updateOverview();
   };
 
   const renderSidebar = () => {
@@ -666,6 +814,7 @@ export async function startApp(platforms) {
       platformOrder,
       platformEnabled,
       pendingToggles,
+      activePlatform,
     );
     applyPlatformUi();
     if (focusToggleId) {
@@ -676,9 +825,11 @@ export async function startApp(platforms) {
   };
 
   const switchPlatform = (platform) => {
-    const next = platforms.some((config) => config.id === platform)
-      ? platform
-      : "workbuddy";
+    const next =
+      platform === OVERVIEW_VIEW_ID ||
+      platforms.some((config) => config.id === platform)
+        ? platform
+        : OVERVIEW_VIEW_ID;
     if (next === activePlatform) {
       return;
     }
@@ -689,6 +840,13 @@ export async function startApp(platforms) {
       // Private mode / disabled storage: tab switching still works in memory.
     }
     applyPlatformUi();
+    if (typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch {
+        // Older browsers may not support options; switching still works.
+      }
+    }
   };
 
   const shouldAutoRefresh = (runtime) => {
@@ -783,8 +941,27 @@ export async function startApp(platforms) {
     }
   }
 
+  const refreshAllPlatforms = async () => {
+    for (const runtime of runtimeMap.values()) {
+      if (!runtime.isEnabled()) {
+        continue;
+      }
+      if (runtime.state.loading || runtime.state.busy || runtime.state.action) {
+        continue;
+      }
+      if (isBrowserWaiting(runtime.state.status)) {
+        continue;
+      }
+      await runtime.load(true);
+    }
+  };
+
   refreshButton?.addEventListener("click", () => {
     if (!settingsReady) {
+      return;
+    }
+    if (activePlatform === OVERVIEW_VIEW_ID) {
+      void refreshAllPlatforms();
       return;
     }
     const runtime = activeRuntime();
@@ -990,6 +1167,10 @@ export async function startApp(platforms) {
     if (!(event.target instanceof Element)) {
       return;
     }
+    if (event.target.closest("[data-overview-tab]")) {
+      switchPlatform(OVERVIEW_VIEW_ID);
+      return;
+    }
     const platformTab = event.target.closest("[data-platform-tab]");
     if (platformTab) {
       switchPlatform(platformTab.getAttribute("data-platform-tab"));
@@ -1029,8 +1210,8 @@ export async function startApp(platforms) {
     if (!(event.target instanceof Element)) {
       return;
     }
-    const tab = event.target.closest("[data-platform-tab]");
-    if (!tab) {
+    const tab = event.target.closest("[data-platform-tab], [data-overview-tab]");
+    if (!tab || !tabsRoot.contains(tab)) {
       return;
     }
     const keys = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"];
@@ -1038,7 +1219,9 @@ export async function startApp(platforms) {
       return;
     }
     event.preventDefault();
-    const tabs = Array.from(tabsRoot.querySelectorAll("[data-platform-tab]"));
+    const tabs = Array.from(
+      tabsRoot.querySelectorAll("[data-platform-tab], [data-overview-tab]"),
+    );
     const index = tabs.indexOf(tab);
     if (index < 0) {
       return;
@@ -1057,7 +1240,11 @@ export async function startApp(platforms) {
     if (!nextTab) {
       return;
     }
-    switchPlatform(nextTab.getAttribute("data-platform-tab"));
+    switchPlatform(
+      nextTab.hasAttribute("data-overview-tab")
+        ? OVERVIEW_VIEW_ID
+        : nextTab.getAttribute("data-platform-tab"),
+    );
     nextTab.focus();
   });
 

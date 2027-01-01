@@ -38,6 +38,12 @@ export const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2.8" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 20.5h7M12 17.5v3M8 10.2l2.2 1.8L8 13.8M12.8 13.8H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   power:
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 6.7a8 8 0 1 0 9.6 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  clock:
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.2v5l3.2 1.9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  layers:
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3.5 8.5 4.6L12 12.7 3.5 8.1 12 3.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m4.2 12.2 7.8 4.2 7.8-4.2M4.2 16.1l7.8 4.2 7.8-4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  dashboard:
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.6" y="3.6" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.2" y="3.6" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="3.6" y="13.2" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.2" y="13.2" width="7.2" height="7.2" rx="2" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
 
 const ESCAPE_MAP = {

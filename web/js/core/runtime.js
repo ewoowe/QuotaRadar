@@ -148,6 +148,7 @@ export class PlatformRuntime {
     this.helpers.updateHeader?.();
     this.helpers.updateTabs?.();
     this.helpers.updateLastChecked?.();
+    this.helpers.updateOverview?.();
   }
 
   resetSnapshotViewState() {
@@ -284,6 +285,7 @@ export class PlatformRuntime {
       this.helpers.updateTabs?.();
       this.helpers.updateHeader?.();
       this.helpers.updateLastChecked?.();
+      this.helpers.updateOverview?.();
 
       const loginJustCompleted =
         Boolean(previous) && previous.loggedIn !== true && payload.loggedIn === true;
