@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
-import { AntDigitalPlaywrightCollector } from "../src/services/antdigital-playwright-collector.js";
-import { AntDigitalService } from "../src/services/antdigital-service.js";
+import { AntDigitalPlaywrightCollector } from "../src/providers/antdigital/playwright.js";
+import { AntDigitalService } from "../src/providers/antdigital/service.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const TEMP_ROOT = path.join(os.tmpdir(), `quota-radar-ant-playwright-${process.pid}`);

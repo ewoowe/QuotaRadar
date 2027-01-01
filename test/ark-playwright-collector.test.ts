@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
 import type { ArkCookieSource } from "../src/providers/ark/cookie.js";
-import { ArkPlaywrightCollector } from "../src/services/ark-playwright-collector.js";
-import { ArkService } from "../src/services/ark-service.js";
+import { ArkPlaywrightCollector } from "../src/providers/ark/playwright.js";
+import { ArkService } from "../src/providers/ark/service.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const TEMP_ROOT = path.join(os.tmpdir(), `quota-radar-ark-playwright-${process.pid}`);

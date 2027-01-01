@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { FileCredentialSource } from "../../core/credential-source.js";
 
 export interface DeepSeekApiKeySource {
   getApiKey(): Promise<string | null>;
@@ -45,46 +45,21 @@ export function normalizeDeepSeekApiKey(raw: string): string | null {
   return value;
 }
 
-export class DeepSeekApiKeySource implements DeepSeekApiKeySource {
-  private readonly envKey: string | undefined;
-  private readonly filePath: string;
-  private runtimeKey: string | null | undefined = undefined;
-
+export class DeepSeekApiKeySource extends FileCredentialSource {
   constructor(options: DeepSeekApiKeySourceOptions) {
-    this.envKey = options.apiKey;
-    this.filePath = options.file;
+    super({
+      file: options.file,
+      envValue: options.apiKey,
+      envName: "DEEPSEEK_API_KEY",
+      normalize: normalizeDeepSeekApiKey,
+    });
   }
 
   setApiKey(value: string | null): void {
-    this.runtimeKey = value === null ? null : normalizeDeepSeekApiKey(value);
+    this.setCredential(value);
   }
 
   async getApiKey(): Promise<string | null> {
-    if (this.runtimeKey !== undefined) {
-      return this.runtimeKey;
-    }
-    if (this.envKey) {
-      return normalizeDeepSeekApiKey(this.envKey);
-    }
-
-    try {
-      const raw = await readFile(this.filePath, "utf8");
-      return normalizeDeepSeekApiKey(raw);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  describe(): string {
-    if (this.runtimeKey === null) {
-      return "cleared";
-    }
-    if (typeof this.runtimeKey === "string") {
-      return `runtime:${this.filePath}`;
-    }
-    return this.envKey ? "environment:DEEPSEEK_API_KEY" : `file:${this.filePath}`;
+    return this.getCredential();
   }
 }

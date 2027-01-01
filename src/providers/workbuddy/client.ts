@@ -1,5 +1,5 @@
 import { ProviderError } from "../../core/errors.js";
-import type { WorkBuddySnapshot } from "../../core/types.js";
+import type { WorkBuddySnapshot } from "./types.js";
 import {
   WORKBUDDY_BASE_URL,
   WORKBUDDY_ENDPOINTS,

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { FileCredentialSource } from "../../core/credential-source.js";
 import { normalizeCookieHeader } from "../workbuddy/cookie.js";
 import { LOOMY_SESSION_COOKIE } from "./constants.js";
 
@@ -98,46 +98,17 @@ export function normalizeLoomyCookie(header: string): string | null {
   return pairs.map((pair) => `${pair.name}=${pair.value}`).join("; ");
 }
 
-export class LoomyCookieSource implements LoomyCookieSource {
-  private readonly envCookie: string | undefined;
-  private readonly filePath: string;
-
-  private runtimeCookie: string | null | undefined = undefined;
-
+export class LoomyCookieSource extends FileCredentialSource {
   constructor(options: LoomyCookieSourceOptions) {
-    this.envCookie = options.cookie;
-    this.filePath = options.file;
-  }
-
-  setCredential(value: string | null): void {
-    this.runtimeCookie = value === null ? null : normalizeLoomyCookie(value);
+    super({
+      file: options.file,
+      envValue: options.cookie,
+      envName: "LOOMY_COOKIE",
+      normalize: normalizeLoomyCookie,
+    });
   }
 
   async getCookie(): Promise<string | null> {
-    if (this.runtimeCookie !== undefined) {
-      return this.runtimeCookie;
-    }
-    if (this.envCookie) {
-      return normalizeLoomyCookie(this.envCookie);
-    }
-    try {
-      const raw = await readFile(this.filePath, "utf8");
-      return normalizeLoomyCookie(raw);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  describe(): string {
-    if (this.runtimeCookie === null) {
-      return "cleared";
-    }
-    if (typeof this.runtimeCookie === "string") {
-      return `runtime:${this.filePath}`;
-    }
-    return this.envCookie ? "environment:LOOMY_COOKIE" : `file:${this.filePath}`;
+    return this.getCredential();
   }
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
-import type { ProviderSnapshot } from "../src/core/types.js";
+import type { ProviderSnapshot } from "../src/providers/types.js";
 import { buildWorkBuddySnapshotFromIngest } from "../src/providers/workbuddy/ingest.js";
 import { normalizeWorkBuddySnapshot } from "../src/providers/workbuddy/normalize.js";
-import { QuotaService } from "../src/services/quota-service.js";
+import { QuotaService } from "../src/providers/workbuddy/service.js";
 import {
   TEST_NOW,
   createFreeAccounts,

@@ -17,21 +17,13 @@
 │    └─ POST /api/ingest/workbuddy（仅上报额度，不上传 Cookie）
 │
 └─ 单进程 Node.js + Fastify（默认 127.0.0.1:3000，src/index.ts → src/app.ts）
-     ├─ HTTP 路由与静态资源：/api/*、/healthz、web/ 白名单
-     ├─ QuotaService：WorkBuddy 优先快照 / Cookie 缓存
-     ├─ DeepSeekService：API Key 余额缓存
-     ├─ AntDigitalService：蚂蚁数科 MaaS 登录 Cookie / 浏览器会话额度缓存
-     ├─ QiniuService：七牛云金融资源包 Cookie / 浏览器会话额度缓存
-     ├─ ArkService：火山方舟模型开通管理 Cookie / 浏览器会话额度缓存
-     ├─ TraeService / QoderService / DoubaoWorkService / LoomyService：最近一次采集快照
-     ├─ PlaywrightWorkBuddyCollector ─┐
-     ├─ TraePlaywrightCollector ──────┤
-     ├─ QoderPlaywrightCollector ─────┤ 按需启动本机 Chrome / Edge
-     ├─ DoubaoWorkPlaywrightCollector ┤（各自独立持久化 Profile、登录截图、定时采集）
-     ├─ LoomyPlaywrightCollector ─────┤
-     ├─ AntDigitalPlaywrightCollector ┤
-     ├─ QiniuPlaywrightCollector ─────┤
-     └─ ArkPlaywrightCollector ───────┘
+     ├─ src/providers/registry.ts：9 个平台适配清单，驱动配置解析、运行时装配与路由注册
+     ├─ src/app.ts：通用 HTTP 路由（额度 / 刷新 / 凭据 / Playwright）与静态资源白名单
+     ├─ src/core/：通用额度类型、凭据源与凭据落盘、通用额度缓存服务（ProviderQuotaService）
+     ├─ src/browser/：通用 Playwright 生命周期引擎（ProviderPlaywrightCollector）与 Cookie Jar
+     └─ src/providers/<id>/：各平台客户端、归一化、页面采集脚本、浏览器适配器（playwright.ts）
+          与窄适配清单（adapter.ts）；WorkBuddy / DeepSeek / Trae / Qoder CN / Loomy /
+          豆包工作 / 蚂蚁数科 MaaS / 七牛云 / 火山方舟各占一个目录
      ┌──────────────┼──────────────────────────────────────────────────────────────┐
  官方 HTTPS     网页私有接口                                                         网页私有接口
  api.deepseek.com  www.workbuddy.cn / www.trae.cn / qoder.com.cn / loomy.xunfei.cn / maas.antdigital.com / portal.qiniu.com / console.volcengine.com  www.doubao.com
@@ -52,7 +44,8 @@
 
 约定：
 
-- 所有额度接口返回统一封装 `{ status, snapshot, stale, cached, checkedAt, error }`，`status` 为 `ok` / `not_configured` / `auth_required` / `error`；领域模型定义在 `src/core/types.ts`（`QuotaBucket`、各平台 `Snapshot`、`QuotaEnvelope`）。
+- 所有额度接口返回统一封装 `{ status, snapshot, stale, cached, checkedAt, error }`，`status` 为 `ok` / `not_configured` / `auth_required` / `error`；通用领域模型在 `src/core/types.ts`（`QuotaBucket`、`QuotaEnvelope`），各平台快照类型在 `src/providers/<id>/types.ts` 并由 `src/providers/types.ts` 汇总。
+- 通用架构与平台适配分离：`src/core/` 与 `src/browser/` 不感知具体平台；平台差异只通过 `src/providers/<id>/adapter.ts`（配置项、凭据校验、路由能力、运行时工厂）和 `src/providers/<id>/playwright.ts`（`BrowserProviderAdapter` 窄钩子）接入，`src/app.ts`、`src/config.ts`、`src/index.ts` 仅按平台清单驱动。
 - 数据来源由 `bucket.source` 标识：`playwright`、`browser_extension`、`web_session`（手动 Cookie）、`official_api`（DeepSeek）；`confidence` 表示原值/推算程度。
 - 每个 Service 用单个 `inFlight` Promise 合并并发请求；Playwright 的 `startLogin` / `syncNow` 同样串行去重。
 - 安全边界：Fastify 仅注册 `web/` 白名单静态资源路由并下发 CSP 与 `X-Content-Type-Options` 等响应头；`/api/` 与额度响应设置 `cache-control: no-store`；日志脱敏 Cookie、Authorization 与 Set-Cookie；`/api/ingest/workbuddy` 校验 `Origin` 并限制请求体大小。
@@ -664,79 +657,33 @@ chmod 600 .secrets/workbuddy.cookie
 .env.example                     环境变量示例
 package.json                     依赖与 npm 脚本（Node >= 24）
 src/
-  index.ts                         启动入口：装配全部 Service / Collector 并启动 Fastify
-  app.ts                           Fastify 应用、API、CORS、安全响应头与静态资源路由
-  config.ts                        环境变量解析（.env.local → .env）
+  index.ts                         启动入口：按平台清单创建运行时并启动 Fastify
+  app.ts                           通用 Fastify 应用、路由注册、安全响应头与静态资源
+  config.ts                        环境变量解析（.env.local → .env），按平台清单生成 providers 配置
   core/
-    types.ts                       统一额度桶 / 快照 / 状态封装类型
+    types.ts                       通用额度桶 / 快照基类 / 平台无关 QuotaEnvelope 类型
     errors.ts                      ProviderError 与错误码
-  providers/deepseek/
-    constants.ts                   官方余额接口地址、用量页链接、来源说明
-    api-key.ts                     DeepSeek API Key 读取与格式规范化
-    client.ts                      官方 GET /user/balance 客户端
-    normalize.ts                   余额响应归一化为 cash_balance 快照
-  providers/trae/
-    constants.ts                   Trae 用量页、登录检查与权益/用量接口地址
-    in-page.ts                     页面内 CheckLogin 与 Trae 权益/用量采集 JS 字符串
-    normalize.ts                   权益包与用量窗口归一化为 Trae 快照
-  providers/qoder/
-    constants.ts                   Qoder CN 用量页与私有接口地址、来源说明
-    cookie.ts                      手动 Cookie 读取、解析与会话检查（直连模式）
-    client.ts                      Cookie 直连用量 / 订阅接口客户端
-    in-page.ts                     页面内 Credits 用量与 userplan 采集 JS 字符串
-    normalize.ts                   套餐/资源包额度归一化为 Qoder 快照
-  providers/loomy/
-    constants.ts                   Loomy 用量页、workspace 接口、功能/来源标签与来源说明
-    cookie.ts                      手动 Cookie 读取、解析与 loomy_web_session 检查
-    client.ts                      Cookie 直连积分 / 用量 / 消耗 / 积分明细客户端
-    in-page.ts                     页面内 /api/workspace/* 采集 JS 字符串
-    normalize.ts                   积分余额、7 天用量、消耗与积分入账归一化为 Loomy 快照
-  providers/antdigital/
-    constants.ts                   蚂蚁数科 MaaS 页面与接口地址、来源说明
-    cookie.ts                      蚂蚁数科 Cookie 读取、解析与 Set-Cookie 校验
-    client.ts                      Cookie 直连 userInfo / overview / packages 客户端
-    normalize.ts                   Credits、套餐与账号归一化为蚂蚁数科快照
-  providers/qiniu/
-    constants.ts                   七牛云财务资源包页面与接口地址、来源说明
-    cookie.ts                      七牛云 Cookie 读取、解析与 Set-Cookie 校验
-    client.ts                      Cookie 直连资源包列表（分页）与当月用量客户端
-    normalize.ts                   资源包、有效期与当月用量归一化为七牛云快照
-  providers/ark/
-    constants.ts                   火山方舟开通管理页、ListModelActivations 接口地址与来源说明
-    cookie.ts                      火山方舟 Cookie 读取、解析、csrfToken 提取与 Set-Cookie 校验
-    client.ts                      Cookie 直连 ListModelActivations 客户端（分页，X-Csrf-Token）
-    normalize.ts                   模型免费推理 / 数据权限资源包与开通状态归一化为火山方舟快照
-  providers/doubao-work/
-    constants.ts                   豆包额度管理页与 overview 接口地址
-    in-page.ts                     页面内豆包额度 overview 采集 JS 字符串
-    normalize.ts                   套餐/赠送额度归一化为豆包工作快照
-  providers/workbuddy/
-    constants.ts                   固定接口地址、来源说明
-    cookie.ts                      手动 Cookie 读取、格式化与会话检查
-    client.ts                      服务端 HTTP 客户端（超时、401、业务错误）
-    parse.ts                       响应包解包与 Accounts 列表提取
-    normalize.ts                   汇总 + 批次归一化为统一额度快照
-    ingest.ts                      校验扩展/Playwright 上报数据并归一化
-    in-page.ts                     在 WorkBuddy 页面内执行采集的 JS 字符串
-  services/
-    cookie-file.ts                 看板粘贴 Cookie / API Key 的校验、落盘（权限 600）与删除
-    quota-service.ts               缓存、优先快照、并发合并、失败降级
-    deepseek-service.ts            DeepSeek 余额缓存、并发合并、失败降级
-    trae-service.ts                Trae 最近一次采集快照与过期状态
-    qoder-service.ts               Qoder CN 最近一次采集快照与过期状态
-    doubao-work-service.ts         豆包工作最近一次采集快照与过期状态
-    loomy-service.ts               Loomy 最近一次采集快照与过期状态
-    antdigital-service.ts          蚂蚁数科 MaaS Playwright 快照优先槽位与 Cookie 结果缓存
-    qiniu-service.ts               七牛云 Playwright 快照优先槽位与 Cookie 结果缓存
-    ark-service.ts                 火山方舟 Playwright 快照优先槽位与 Cookie 结果缓存
-    playwright-collector.ts        WorkBuddy Playwright 登录会话、二维码截图、定时采集
-    trae-playwright-collector.ts   Trae Playwright 登录会话、二维码截图、定时采集
-    qoder-playwright-collector.ts  Qoder CN Playwright 登录会话、二维码截图、定时采集
-    doubao-work-playwright-collector.ts 豆包工作 Playwright 登录会话、二维码截图、定时采集
-    loomy-playwright-collector.ts  Loomy Playwright 登录会话、登录页截图、定时采集（优先 Cookie 直连）
-    antdigital-playwright-collector.ts 蚂蚁数科 MaaS 支付宝扫码会话、二维码截图、定时采集
-    qiniu-playwright-collector.ts  七牛云微信扫码会话、二维码截图、定时采集
-    ark-playwright-collector.ts    火山方舟抖音授权扫码会话、二维码截图、定时采集
+    credential-source.ts           通用凭据源（运行时 > 环境变量 > 文件）
+    credential-file.ts             凭据文件权限落盘、清理与 Cookie 对计数
+    quota-service.ts               通用 ProviderQuotaService（缓存、快照优先槽位、并发去重、降级）
+    http.ts                        通用 HTTP 请求体解析与响应辅助
+  browser/
+    types.ts                       通用 Playwright 控制器、适配器窄契约与钩子上下文类型
+    collector.ts                   通用 ProviderPlaywrightCollector 生命周期引擎
+    cookie-jar.ts                  浏览器 Cookie Jar 持久化
+  providers/
+    contracts.ts                   平台清单（ProviderManifest）与运行时契约
+    registry.ts                    9 个平台清单汇总与按 ID 查找
+    types.ts                       平台快照联合类型与导出
+    workbuddy/                     WorkBuddy：adapter / routes（ingest）/ playwright / service / client / normalize / ingest / in-page / cookie / types
+    deepseek/                      DeepSeek：adapter / api-key / client / normalize / service / types
+    trae/                          Trae：adapter / playwright / service / in-page / normalize / types
+    qoder/                         Qoder CN：adapter / playwright / service / client / cookie / in-page / normalize / types
+    loomy/                         Loomy：adapter / playwright / service / client / cookie / in-page / normalize / types
+    doubao-work/                   豆包工作：adapter / playwright / service / client / cookie / in-page / normalize / types
+    antdigital/                    蚂蚁数科 MaaS：adapter / playwright / service / client / cookie / normalize / types
+    qiniu/                         七牛云：adapter / playwright / service / client / cookie / normalize / types
+    ark/                           火山方舟：adapter / playwright / service / client / cookie / normalize / types
 extension/
   manifest.json                    Chromium / Firefox 通用 MV3 清单
   popup.html / popup.css / popup.js 扩展弹窗与页面内取数

@@ -4,7 +4,7 @@ import type {
   LoomyPurposeBreakdown,
   LoomySnapshot,
   LoomyUsageDay,
-} from "../../core/types.js";
+} from "./types.js";
 import {
   LOOMY_PROVIDER_LABEL,
   LOOMY_SOURCE_NOTE,

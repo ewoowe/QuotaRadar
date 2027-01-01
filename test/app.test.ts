@@ -3,40 +3,40 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { ProviderError } from "../src/core/errors.js";
-import type { ProviderSnapshot } from "../src/core/types.js";
+import type { ProviderSnapshot } from "../src/providers/types.js";
 import type { QuotaFetcher } from "../src/providers/workbuddy/client.js";
 import { normalizeWorkBuddySnapshot } from "../src/providers/workbuddy/normalize.js";
 import type {
   PlaywrightController,
   PlaywrightStatus,
-} from "../src/services/playwright-collector.js";
-import { DeepSeekService } from "../src/services/deepseek-service.js";
-import { AntDigitalService } from "../src/services/antdigital-service.js";
-import { QiniuService } from "../src/services/qiniu-service.js";
-import { ArkService } from "../src/services/ark-service.js";
-import type { DoubaoWorkPlaywrightController } from "../src/services/doubao-work-playwright-collector.js";
-import { DoubaoWorkService } from "../src/services/doubao-work-service.js";
-import { TraeService } from "../src/services/trae-service.js";
-import type { TraePlaywrightController } from "../src/services/trae-playwright-collector.js";
-import type { QoderPlaywrightController } from "../src/services/qoder-playwright-collector.js";
-import { QoderService } from "../src/services/qoder-service.js";
+} from "../src/browser/types.js";
+import { DeepSeekService } from "../src/providers/deepseek/service.js";
+import { AntDigitalService } from "../src/providers/antdigital/service.js";
+import { QiniuService } from "../src/providers/qiniu/service.js";
+import { ArkService } from "../src/providers/ark/service.js";
+import type { DoubaoWorkPlaywrightController } from "../src/providers/doubao-work/playwright.js";
+import { DoubaoWorkService } from "../src/providers/doubao-work/service.js";
+import { TraeService } from "../src/providers/trae/service.js";
+import type { TraePlaywrightController } from "../src/providers/trae/playwright.js";
+import type { QoderPlaywrightController } from "../src/providers/qoder/playwright.js";
+import { QoderService } from "../src/providers/qoder/service.js";
 import { normalizeQoderSnapshot } from "../src/providers/qoder/normalize.js";
-import type { LoomyPlaywrightController } from "../src/services/loomy-playwright-collector.js";
-import { LoomyService } from "../src/services/loomy-service.js";
+import type { LoomyPlaywrightController } from "../src/providers/loomy/playwright.js";
+import { LoomyService } from "../src/providers/loomy/service.js";
 import { normalizeLoomySnapshot } from "../src/providers/loomy/normalize.js";
 import { normalizeAntDigitalSnapshot } from "../src/providers/antdigital/normalize.js";
 import { normalizeQiniuSnapshot } from "../src/providers/qiniu/normalize.js";
 import { normalizeDoubaoWorkSnapshot } from "../src/providers/doubao-work/normalize.js";
 import { normalizeTraeSnapshot } from "../src/providers/trae/normalize.js";
-import { QuotaService } from "../src/services/quota-service.js";
+import { QuotaService } from "../src/providers/workbuddy/service.js";
 import type { CookieSource } from "../src/providers/workbuddy/cookie.js";
 import type { DeepSeekApiKeySource } from "../src/providers/deepseek/api-key.js";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
-import type { AntDigitalPlaywrightController } from "../src/services/antdigital-playwright-collector.js";
+import type { AntDigitalPlaywrightController } from "../src/providers/antdigital/playwright.js";
 import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
-import type { QiniuPlaywrightController } from "../src/services/qiniu-playwright-collector.js";
+import type { QiniuPlaywrightController } from "../src/providers/qiniu/playwright.js";
 import type { ArkCookieSource } from "../src/providers/ark/cookie.js";
-import type { ArkPlaywrightController } from "../src/services/ark-playwright-collector.js";
+import type { ArkPlaywrightController } from "../src/providers/ark/playwright.js";
 import type { QoderCookieSource } from "../src/providers/qoder/cookie.js";
 import type { DoubaoWorkCookieSource } from "../src/providers/doubao-work/cookie.js";
 import type { LoomyCookieSource } from "../src/providers/loomy/cookie.js";
@@ -106,36 +106,54 @@ function createTestApp(
     port: 0,
     logLevel: "silent",
     cacheTtlMs: 60_000,
-    workbuddyCookieFile: "/tmp/quota-radar-test.cookie",
-    workbuddyCookieEnv: undefined,
-    deepseekApiKeyFile: "/tmp/quota-radar-test.deepseek",
-    deepseekApiKeyEnv: undefined,
-    workbuddyProfileDir: "/tmp/quota-radar-test-profile",
-    traeProfileDir: "/tmp/quota-radar-test-trae-profile",
-    qoderProfileDir: "/tmp/quota-radar-test-qoder-profile",
-    qoderCookieFile: "/tmp/quota-radar-test-qoder.cookie",
-    qoderCookieEnv: undefined,
-    doubaoWorkProfileDir: "/tmp/quota-radar-test-doubao-work-profile",
-    doubaoWorkHeadless: true,
-    doubaoWorkCookieFile: "/tmp/quota-radar-test-doubao-work.cookie",
-    doubaoWorkCookieEnv: undefined,
-    loomyProfileDir: "/tmp/quota-radar-test-loomy-profile",
-    loomyCookieFile: "/tmp/quota-radar-test-loomy.cookie",
-    loomyCookieEnv: undefined,
-    antdigitalProfileDir: "/tmp/quota-radar-test-antdigital-profile",
-    antdigitalCookieFile: "/tmp/quota-radar-test-antdigital.cookie",
-    antdigitalCookieEnv: undefined,
-    qiniuProfileDir: "/tmp/quota-radar-test-qiniu-profile",
-    qiniuCookieFile: "/tmp/quota-radar-test-qiniu.cookie",
-    qiniuCookieEnv: undefined,
-    arkProfileDir: "/tmp/quota-radar-test-ark-profile",
-    arkCookieFile: "/tmp/quota-radar-test-ark.cookie",
-    arkCookieEnv: undefined,
     playwrightHeadless: true,
     playwrightChannel: "chrome",
     playwrightExecutablePath: undefined,
     playwrightPollMs: 300_000,
     playwrightLoginTimeoutMs: 480_000,
+    providers: {
+      workbuddy: {
+        profileDir: "/tmp/quota-radar-test-profile",
+        credentialFile: "/tmp/quota-radar-test.cookie",
+        credentialEnv: undefined,
+      },
+      deepseek: {
+        credentialFile: "/tmp/quota-radar-test.deepseek",
+        credentialEnv: undefined,
+      },
+      trae: { profileDir: "/tmp/quota-radar-test-trae-profile" },
+      qoder: {
+        profileDir: "/tmp/quota-radar-test-qoder-profile",
+        credentialFile: "/tmp/quota-radar-test-qoder.cookie",
+        credentialEnv: undefined,
+      },
+      loomy: {
+        profileDir: "/tmp/quota-radar-test-loomy-profile",
+        credentialFile: "/tmp/quota-radar-test-loomy.cookie",
+        credentialEnv: undefined,
+      },
+      "doubao-work": {
+        profileDir: "/tmp/quota-radar-test-doubao-work-profile",
+        credentialFile: "/tmp/quota-radar-test-doubao-work.cookie",
+        credentialEnv: undefined,
+        headless: true,
+      },
+      antdigital: {
+        profileDir: "/tmp/quota-radar-test-antdigital-profile",
+        credentialFile: "/tmp/quota-radar-test-antdigital.cookie",
+        credentialEnv: undefined,
+      },
+      qiniu: {
+        profileDir: "/tmp/quota-radar-test-qiniu-profile",
+        credentialFile: "/tmp/quota-radar-test-qiniu.cookie",
+        credentialEnv: undefined,
+      },
+      ark: {
+        profileDir: "/tmp/quota-radar-test-ark-profile",
+        credentialFile: "/tmp/quota-radar-test-ark.cookie",
+        credentialEnv: undefined,
+      },
+    },
   };
   const cookie = options.cookie === undefined ? "session=test" : options.cookie;
   let runtimeCookie: string | null | undefined = undefined;
@@ -153,46 +171,68 @@ function createTestApp(
     fetcher,
     cacheTtlMs: config.cacheTtlMs,
   });
-  const app = buildApp({
-    config,
-    quotaService,
-    ...(options.playwright ? { playwright: options.playwright } : {}),
-    workbuddyCookieSource,
-    ...(options.deepseek ? { deepseek: options.deepseek } : {}),
-    ...(options.deepseekKeySource ? { deepseekKeySource: options.deepseekKeySource } : {}),
-    ...(options.antdigitalService
-      ? { antdigitalService: options.antdigitalService }
-      : {}),
-    ...(options.antdigitalPlaywright
-      ? { antdigitalPlaywright: options.antdigitalPlaywright }
-      : {}),
-    ...(options.antdigitalCookieSource
-      ? { antdigitalCookieSource: options.antdigitalCookieSource }
-      : {}),
-    ...(options.qiniuService ? { qiniuService: options.qiniuService } : {}),
-    ...(options.qiniuPlaywright ? { qiniuPlaywright: options.qiniuPlaywright } : {}),
-    ...(options.qiniuCookieSource
-      ? { qiniuCookieSource: options.qiniuCookieSource }
-      : {}),
-    ...(options.arkService ? { arkService: options.arkService } : {}),
-    ...(options.arkPlaywright ? { arkPlaywright: options.arkPlaywright } : {}),
-    ...(options.arkCookieSource ? { arkCookieSource: options.arkCookieSource } : {}),
-    ...(options.qoderCookieSource ? { qoderCookieSource: options.qoderCookieSource } : {}),
-    ...(options.doubaoWorkCookieSource
-      ? { doubaoWorkCookieSource: options.doubaoWorkCookieSource }
-      : {}),
-    ...(options.loomyCookieSource ? { loomyCookieSource: options.loomyCookieSource } : {}),
-    ...(options.traeService ? { traeService: options.traeService } : {}),
-    ...(options.traePlaywright ? { traePlaywright: options.traePlaywright } : {}),
-    ...(options.qoderService ? { qoderService: options.qoderService } : {}),
-    ...(options.qoderPlaywright ? { qoderPlaywright: options.qoderPlaywright } : {}),
-    ...(options.doubaoWorkService ? { doubaoWorkService: options.doubaoWorkService } : {}),
-    ...(options.doubaoWorkPlaywright
-      ? { doubaoWorkPlaywright: options.doubaoWorkPlaywright }
-      : {}),
-    ...(options.loomyService ? { loomyService: options.loomyService } : {}),
-    ...(options.loomyPlaywright ? { loomyPlaywright: options.loomyPlaywright } : {}),
-  });
+  const providers: NonNullable<Parameters<typeof buildApp>[0]["providers"]> = {
+    workbuddy: {
+      service: quotaService,
+      ...(options.playwright ? { browser: options.playwright } : {}),
+      credentialSource: workbuddyCookieSource,
+    },
+  };
+  if (options.deepseek || options.deepseekKeySource) {
+    providers.deepseek = {
+      service: options.deepseek,
+      credentialSource: options.deepseekKeySource,
+    };
+  }
+  if (options.antdigitalService || options.antdigitalPlaywright || options.antdigitalCookieSource) {
+    providers.antdigital = {
+      service: options.antdigitalService,
+      browser: options.antdigitalPlaywright,
+      credentialSource: options.antdigitalCookieSource,
+    };
+  }
+  if (options.qiniuService || options.qiniuPlaywright || options.qiniuCookieSource) {
+    providers.qiniu = {
+      service: options.qiniuService,
+      browser: options.qiniuPlaywright,
+      credentialSource: options.qiniuCookieSource,
+    };
+  }
+  if (options.arkService || options.arkPlaywright || options.arkCookieSource) {
+    providers.ark = {
+      service: options.arkService,
+      browser: options.arkPlaywright,
+      credentialSource: options.arkCookieSource,
+    };
+  }
+  if (options.traeService || options.traePlaywright) {
+    providers.trae = {
+      service: options.traeService,
+      browser: options.traePlaywright,
+    };
+  }
+  if (options.qoderService || options.qoderPlaywright || options.qoderCookieSource) {
+    providers.qoder = {
+      service: options.qoderService,
+      browser: options.qoderPlaywright,
+      credentialSource: options.qoderCookieSource,
+    };
+  }
+  if (options.doubaoWorkService || options.doubaoWorkPlaywright || options.doubaoWorkCookieSource) {
+    providers["doubao-work"] = {
+      service: options.doubaoWorkService,
+      browser: options.doubaoWorkPlaywright,
+      credentialSource: options.doubaoWorkCookieSource,
+    };
+  }
+  if (options.loomyService || options.loomyPlaywright || options.loomyCookieSource) {
+    providers.loomy = {
+      service: options.loomyService,
+      browser: options.loomyPlaywright,
+      credentialSource: options.loomyCookieSource,
+    };
+  }
+  const app = buildApp({ config, providers });
   openApps.push(app);
   return { app, fetcher };
 }

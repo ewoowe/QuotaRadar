@@ -1,11 +1,6 @@
 import { ProviderError } from "../../core/errors.js";
-import type {
-  QuotaBucket,
-  QuotaConfidence,
-  TraePack,
-  TraeSnapshot,
-  TraeWindowUsage,
-} from "../../core/types.js";
+import type { QuotaBucket, QuotaConfidence } from "../../core/types.js";
+import type { TraePack, TraeSnapshot, TraeWindowUsage } from "./types.js";
 import { TRAE_SOURCE_NOTE } from "./constants.js";
 
 type RawRecord = Record<string, unknown>;

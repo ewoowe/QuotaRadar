@@ -1,5 +1,6 @@
 import { ProviderError } from "../../core/errors.js";
-import type { QuotaSource, WorkBuddySnapshot } from "../../core/types.js";
+import type { QuotaSource } from "../../core/types.js";
+import type { WorkBuddySnapshot } from "./types.js";
 import {
   WORKBUDDY_EXTENSION_SOURCE_NOTE,
   WORKBUDDY_PLAYWRIGHT_SOURCE_NOTE,

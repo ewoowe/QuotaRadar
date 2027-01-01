@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { normalizeTraeSnapshot } from "../src/providers/trae/normalize.js";
-import { TraePlaywrightCollector } from "../src/services/trae-playwright-collector.js";
-import { TraeService } from "../src/services/trae-service.js";
+import { TraePlaywrightCollector } from "../src/providers/trae/playwright.js";
+import { TraeService } from "../src/providers/trae/service.js";
 
 const tempDirs: string[] = [];
 

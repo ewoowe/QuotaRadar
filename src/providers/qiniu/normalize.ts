@@ -3,7 +3,7 @@ import type {
   QiniuMonthOverviewItem,
   QiniuRespack,
   QiniuSnapshot,
-} from "../../core/types.js";
+} from "./types.js";
 import type { QiniuRawPayload } from "./client.js";
 import {
   QINIU_PROVIDER_LABEL,

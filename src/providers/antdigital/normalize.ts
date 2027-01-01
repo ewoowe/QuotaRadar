@@ -1,8 +1,5 @@
 import { ProviderError } from "../../core/errors.js";
-import type {
-  AntDigitalPackage,
-  AntDigitalSnapshot,
-} from "../../core/types.js";
+import type { AntDigitalPackage, AntDigitalSnapshot } from "./types.js";
 import type { AntDigitalRawPayload } from "./client.js";
 import {
   ANTDIGITAL_PROVIDER_LABEL,

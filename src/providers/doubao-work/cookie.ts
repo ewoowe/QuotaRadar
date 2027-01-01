@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { FileCredentialSource } from "../../core/credential-source.js";
 import { normalizeCookieHeader } from "../workbuddy/cookie.js";
 
 export interface DoubaoWorkCookieSourceOptions {
@@ -78,46 +78,17 @@ export function hasDoubaoSessionCookie(cookieHeader: string): boolean {
   );
 }
 
-export class DoubaoWorkCookieSource implements DoubaoWorkCookieSource {
-  private readonly envCookie: string | undefined;
-  private readonly filePath: string;
-
-  private runtimeCookie: string | null | undefined = undefined;
-
+export class DoubaoWorkCookieSource extends FileCredentialSource {
   constructor(options: DoubaoWorkCookieSourceOptions) {
-    this.envCookie = options.cookie;
-    this.filePath = options.file;
-  }
-
-  setCredential(value: string | null): void {
-    this.runtimeCookie = value === null ? null : normalizeCookieHeader(value);
+    super({
+      file: options.file,
+      envValue: options.cookie,
+      envName: "DOUBAO_WORK_COOKIE",
+      normalize: normalizeCookieHeader,
+    });
   }
 
   async getCookie(): Promise<string | null> {
-    if (this.runtimeCookie !== undefined) {
-      return this.runtimeCookie;
-    }
-    if (this.envCookie) {
-      return normalizeCookieHeader(this.envCookie);
-    }
-    try {
-      const raw = await readFile(this.filePath, "utf8");
-      return normalizeCookieHeader(raw);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  describe(): string {
-    if (this.runtimeCookie === null) {
-      return "cleared";
-    }
-    if (typeof this.runtimeCookie === "string") {
-      return `runtime:${this.filePath}`;
-    }
-    return this.envCookie ? "environment:DOUBAO_WORK_COOKIE" : `file:${this.filePath}`;
+    return this.getCredential();
   }
 }

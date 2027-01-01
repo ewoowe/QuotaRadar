@@ -1,11 +1,10 @@
 import { ProviderError } from "../../core/errors.js";
+import type { QuotaBucket, QuotaConfidence } from "../../core/types.js";
 import type {
   DoubaoWorkPack,
   DoubaoWorkPackKind,
   DoubaoWorkSnapshot,
-  QuotaBucket,
-  QuotaConfidence,
-} from "../../core/types.js";
+} from "./types.js";
 import { DOUBAO_WORK_SOURCE_NOTE } from "./constants.js";
 
 type RawRecord = Record<string, unknown>;

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
-import type { DeepSeekSnapshot, QuotaEnvelope } from "../src/core/types.js";
-import { DeepSeekService } from "../src/services/deepseek-service.js";
+import type { DeepSeekSnapshot } from "../src/providers/types.js";
+import type { QuotaEnvelope } from "../src/core/types.js";
+import { DeepSeekService } from "../src/providers/deepseek/service.js";
 
 const NOW = new Date("2026-12-31T04:00:00.000Z");
 const KEY = "sk-test-deepseek";

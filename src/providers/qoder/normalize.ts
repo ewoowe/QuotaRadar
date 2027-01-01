@@ -1,11 +1,10 @@
 import { ProviderError } from "../../core/errors.js";
+import type { QuotaBucket, QuotaWindow } from "../../core/types.js";
 import type {
   QoderPack,
   QoderQuotaSummary,
   QoderSnapshot,
-  QuotaBucket,
-  QuotaWindow,
-} from "../../core/types.js";
+} from "./types.js";
 import { QODER_PACK_SOURCE_LABELS, QODER_SOURCE_NOTE } from "./constants.js";
 
 type RawRecord = Record<string, unknown>;

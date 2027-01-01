@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
 import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
-import { QiniuPlaywrightCollector } from "../src/services/qiniu-playwright-collector.js";
-import { QiniuService } from "../src/services/qiniu-service.js";
+import { QiniuPlaywrightCollector } from "../src/providers/qiniu/playwright.js";
+import { QiniuService } from "../src/providers/qiniu/service.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const TEMP_ROOT = path.join(os.tmpdir(), `quota-radar-qiniu-playwright-${process.pid}`);

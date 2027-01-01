@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
-import type { ArkSnapshot, QuotaEnvelope } from "../src/core/types.js";
-import { ArkService } from "../src/services/ark-service.js";
+import type { ArkSnapshot } from "../src/providers/types.js";
+import type { QuotaEnvelope } from "../src/core/types.js";
+import { ArkService } from "../src/providers/ark/service.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const COOKIE = "csrfToken=csrf-123; sessionid=abc";

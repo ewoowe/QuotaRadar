@@ -9,7 +9,7 @@ import {
   readPlaywrightCookieJar,
   restoreAuthCookies,
   writePlaywrightCookieJar,
-} from "../src/services/playwright-cookie-jar.js";
+} from "../src/browser/cookie-jar.js";
 
 const TEMP_ROOT = path.join(os.tmpdir(), `quota-radar-cookie-jar-${process.pid}`);
 

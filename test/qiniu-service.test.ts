@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
-import type { QiniuSnapshot, QuotaEnvelope } from "../src/core/types.js";
-import { QiniuService } from "../src/services/qiniu-service.js";
+import type { QiniuSnapshot } from "../src/providers/types.js";
+import type { QuotaEnvelope } from "../src/core/types.js";
+import { QiniuService } from "../src/providers/qiniu/service.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const COOKIE = "session=test-qiniu";

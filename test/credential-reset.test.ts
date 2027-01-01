@@ -11,16 +11,16 @@ import { WorkBuddyCookieSource } from "../src/providers/workbuddy/cookie.js";
 import type { QoderDirectClient } from "../src/providers/qoder/client.js";
 import type { LoomyDirectClient } from "../src/providers/loomy/client.js";
 import type { DoubaoWorkDirectClient } from "../src/providers/doubao-work/client.js";
-import type { ProviderSnapshot } from "../src/core/types.js";
+import type { ProviderSnapshot } from "../src/providers/types.js";
 import { normalizeQoderSnapshot } from "../src/providers/qoder/normalize.js";
 import { normalizeLoomySnapshot } from "../src/providers/loomy/normalize.js";
 import { normalizeDoubaoWorkSnapshot } from "../src/providers/doubao-work/normalize.js";
-import { QoderService } from "../src/services/qoder-service.js";
-import { LoomyService } from "../src/services/loomy-service.js";
-import { DoubaoWorkService } from "../src/services/doubao-work-service.js";
-import { QoderPlaywrightCollector } from "../src/services/qoder-playwright-collector.js";
-import { LoomyPlaywrightCollector } from "../src/services/loomy-playwright-collector.js";
-import { DoubaoWorkPlaywrightCollector } from "../src/services/doubao-work-playwright-collector.js";
+import { QoderService } from "../src/providers/qoder/service.js";
+import { LoomyService } from "../src/providers/loomy/service.js";
+import { DoubaoWorkService } from "../src/providers/doubao-work/service.js";
+import { QoderPlaywrightCollector } from "../src/providers/qoder/playwright.js";
+import { LoomyPlaywrightCollector } from "../src/providers/loomy/playwright.js";
+import { DoubaoWorkPlaywrightCollector } from "../src/providers/doubao-work/playwright.js";
 
 const TEMP_ROOT = path.join(os.tmpdir(), `quota-radar-cred-${process.pid}`);
 

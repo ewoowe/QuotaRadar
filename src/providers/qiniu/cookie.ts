@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { FileCredentialSource } from "../../core/credential-source.js";
 import { normalizeCookieHeader } from "../workbuddy/cookie.js";
 
 export interface QiniuCookieSource {
@@ -78,45 +78,17 @@ export function looksLikeSetCookieHeader(header: string): boolean {
   );
 }
 
-export class QiniuCookieSource implements QiniuCookieSource {
-  private readonly envCookie: string | undefined;
-  private readonly filePath: string;
-  private runtimeCookie: string | null | undefined = undefined;
-
+export class QiniuCookieSource extends FileCredentialSource {
   constructor(options: QiniuCookieSourceOptions) {
-    this.envCookie = options.cookie;
-    this.filePath = options.file;
-  }
-
-  setCredential(value: string | null): void {
-    this.runtimeCookie = value === null ? null : normalizeQiniuCookie(value);
+    super({
+      file: options.file,
+      envValue: options.cookie,
+      envName: "QINIU_COOKIE",
+      normalize: normalizeQiniuCookie,
+    });
   }
 
   async getCookie(): Promise<string | null> {
-    if (this.runtimeCookie !== undefined) {
-      return this.runtimeCookie;
-    }
-    if (this.envCookie) {
-      return normalizeQiniuCookie(this.envCookie);
-    }
-    try {
-      const raw = await readFile(this.filePath, "utf8");
-      return normalizeQiniuCookie(raw);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  describe(): string {
-    if (this.runtimeCookie === null) {
-      return "cleared";
-    }
-    if (typeof this.runtimeCookie === "string") {
-      return `runtime:${this.filePath}`;
-    }
-    return this.envCookie ? "environment:QINIU_COOKIE" : `file:${this.filePath}`;
+    return this.getCredential();
   }
 }

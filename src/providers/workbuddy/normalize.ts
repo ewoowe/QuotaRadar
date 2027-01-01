@@ -1,12 +1,11 @@
+import type { QuotaBucket, QuotaConfidence } from "../../core/types.js";
 import type {
   CreditBatch,
   CreditBatchKind,
   CreditGroupSummary,
   ExpirySummary,
-  QuotaBucket,
-  QuotaConfidence,
   WorkBuddySnapshot,
-} from "../../core/types.js";
+} from "./types.js";
 import { WORKBUDDY_SOURCE_NOTE } from "./constants.js";
 
 export type RawRecord = Record<string, unknown>;

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ProviderError } from "../src/core/errors.js";
-import type { AntDigitalSnapshot, QuotaEnvelope } from "../src/core/types.js";
-import { AntDigitalService } from "../src/services/antdigital-service.js";
+import type { AntDigitalSnapshot } from "../src/providers/types.js";
+import type { QuotaEnvelope } from "../src/core/types.js";
+import { AntDigitalService } from "../src/providers/antdigital/service.js";
 
 const NOW = new Date("2027-01-01T07:00:00.000Z");
 const COOKIE = "session=test-antdigital";

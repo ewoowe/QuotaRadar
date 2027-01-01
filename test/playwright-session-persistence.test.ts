@@ -5,17 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
 import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
 import type { ArkCookieSource } from "../src/providers/ark/cookie.js";
-import { AntDigitalPlaywrightCollector } from "../src/services/antdigital-playwright-collector.js";
-import { PlaywrightWorkBuddyCollector } from "../src/services/playwright-collector.js";
-import { writePlaywrightCookieJar } from "../src/services/playwright-cookie-jar.js";
-import { AntDigitalService } from "../src/services/antdigital-service.js";
-import { QiniuPlaywrightCollector } from "../src/services/qiniu-playwright-collector.js";
-import { QiniuService } from "../src/services/qiniu-service.js";
-import { ArkPlaywrightCollector } from "../src/services/ark-playwright-collector.js";
-import { ArkService } from "../src/services/ark-service.js";
-import { QuotaService } from "../src/services/quota-service.js";
-import { TraePlaywrightCollector } from "../src/services/trae-playwright-collector.js";
-import { TraeService } from "../src/services/trae-service.js";
+import { AntDigitalPlaywrightCollector } from "../src/providers/antdigital/playwright.js";
+import { PlaywrightWorkBuddyCollector } from "../src/providers/workbuddy/playwright.js";
+import { writePlaywrightCookieJar } from "../src/browser/cookie-jar.js";
+import { AntDigitalService } from "../src/providers/antdigital/service.js";
+import { QiniuPlaywrightCollector } from "../src/providers/qiniu/playwright.js";
+import { QiniuService } from "../src/providers/qiniu/service.js";
+import { ArkPlaywrightCollector } from "../src/providers/ark/playwright.js";
+import { ArkService } from "../src/providers/ark/service.js";
+import { QuotaService } from "../src/providers/workbuddy/service.js";
+import { TraePlaywrightCollector } from "../src/providers/trae/playwright.js";
+import { TraeService } from "../src/providers/trae/service.js";
 import {
   createFreeAccounts,
   createPaidAccounts,

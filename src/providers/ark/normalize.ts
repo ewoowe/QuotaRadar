@@ -1,5 +1,5 @@
 import { ProviderError } from "../../core/errors.js";
-import type { ArkModelActivation, ArkSnapshot } from "../../core/types.js";
+import type { ArkModelActivation, ArkSnapshot } from "./types.js";
 import type { ArkRawPayload } from "./client.js";
 import { ARK_PROVIDER_LABEL, ARK_SOURCE_NOTE } from "./constants.js";
 

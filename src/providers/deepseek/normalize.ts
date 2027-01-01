@@ -1,5 +1,6 @@
 import { ProviderError } from "../../core/errors.js";
-import type { DeepSeekBalanceInfo, DeepSeekSnapshot, QuotaBucket } from "../../core/types.js";
+import type { QuotaBucket } from "../../core/types.js";
+import type { DeepSeekBalanceInfo, DeepSeekSnapshot } from "./types.js";
 import { DEEPSEEK_SOURCE_NOTE } from "./constants.js";
 
 type RawRecord = Record<string, unknown>;

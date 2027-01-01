@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { FileCredentialSource } from "../../core/credential-source.js";
 import { normalizeCookieHeader } from "../workbuddy/cookie.js";
 
 export interface ArkCookieSource {
@@ -87,46 +87,17 @@ export function looksLikeSetCookieHeader(header: string): boolean {
   );
 }
 
-export class ArkCookieSource implements ArkCookieSource {
-  private readonly envCookie: string | undefined;
-  private readonly filePath: string;
-  private runtimeCookie: string | null | undefined = undefined;
-
+export class ArkCookieSource extends FileCredentialSource {
   constructor(options: ArkCookieSourceOptions) {
-    this.envCookie = options.cookie;
-    this.filePath = options.file;
-  }
-
-  setCredential(value: string | null): void {
-    this.runtimeCookie = value === null ? null : normalizeArkCookie(value);
+    super({
+      file: options.file,
+      envValue: options.cookie,
+      envName: "ARK_COOKIE",
+      normalize: normalizeArkCookie,
+    });
   }
 
   async getCookie(): Promise<string | null> {
-    if (this.runtimeCookie !== undefined) {
-      return this.runtimeCookie;
-    }
-    if (this.envCookie) {
-      return normalizeArkCookie(this.envCookie);
-    }
-
-    try {
-      const raw = await readFile(this.filePath, "utf8");
-      return normalizeArkCookie(raw);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  describe(): string {
-    if (this.runtimeCookie === null) {
-      return "cleared";
-    }
-    if (typeof this.runtimeCookie === "string") {
-      return `runtime:${this.filePath}`;
-    }
-    return this.envCookie ? "environment:ARK_COOKIE" : `file:${this.filePath}`;
+    return this.getCredential();
   }
 }

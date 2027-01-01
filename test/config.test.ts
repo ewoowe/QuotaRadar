@@ -7,35 +7,53 @@ describe("parseConfig", () => {
 
     expect(config.port).toBe(3000);
     expect(config.cacheTtlMs).toBe(60_000);
-    expect(config.workbuddyProfileDir).toBe("/workspace/app/.secrets/workbuddy-profile");
-    expect(config.traeProfileDir).toBe("/workspace/app/.secrets/trae-profile");
-    expect(config.qoderProfileDir).toBe("/workspace/app/.secrets/qoder-profile");
-    expect(config.doubaoWorkProfileDir).toBe(
+    expect(config.providers.workbuddy.profileDir).toBe(
+      "/workspace/app/.secrets/workbuddy-profile",
+    );
+    expect(config.providers.trae.profileDir).toBe(
+      "/workspace/app/.secrets/trae-profile",
+    );
+    expect(config.providers.qoder.profileDir).toBe(
+      "/workspace/app/.secrets/qoder-profile",
+    );
+    expect(config.providers["doubao-work"].profileDir).toBe(
       "/workspace/app/.secrets/doubao-work-profile",
     );
-    expect(config.doubaoWorkCookieFile).toBe(
+    expect(config.providers["doubao-work"].credentialFile).toBe(
       "/workspace/app/.secrets/doubao-work.cookie",
     );
-    expect(config.doubaoWorkCookieEnv).toBeUndefined();
-    expect(config.doubaoWorkHeadless).toBe(true);
-    expect(config.loomyProfileDir).toBe("/workspace/app/.secrets/loomy-profile");
-    expect(config.loomyCookieFile).toBe("/workspace/app/.secrets/loomy.cookie");
-    expect(config.loomyCookieEnv).toBeUndefined();
-    expect(config.antdigitalProfileDir).toBe(
+    expect(config.providers["doubao-work"].credentialEnv).toBeUndefined();
+    expect(config.providers["doubao-work"].headless).toBe(true);
+    expect(config.providers.loomy.profileDir).toBe(
+      "/workspace/app/.secrets/loomy-profile",
+    );
+    expect(config.providers.loomy.credentialFile).toBe(
+      "/workspace/app/.secrets/loomy.cookie",
+    );
+    expect(config.providers.loomy.credentialEnv).toBeUndefined();
+    expect(config.providers.antdigital.profileDir).toBe(
       "/workspace/app/.secrets/antdigital-profile",
     );
-    expect(config.antdigitalCookieFile).toBe(
+    expect(config.providers.antdigital.credentialFile).toBe(
       "/workspace/app/.secrets/antdigital.cookie",
     );
-    expect(config.antdigitalCookieEnv).toBeUndefined();
-    expect(config.qiniuProfileDir).toBe("/workspace/app/.secrets/qiniu-profile");
-    expect(config.qiniuCookieFile).toBe("/workspace/app/.secrets/qiniu.cookie");
-    expect(config.qiniuCookieEnv).toBeUndefined();
-    expect(config.arkProfileDir).toBe("/workspace/app/.secrets/ark-profile");
-    expect(config.arkCookieFile).toBe("/workspace/app/.secrets/ark.cookie");
-    expect(config.arkCookieEnv).toBeUndefined();
-    expect(config.deepseekApiKeyFile).toBe("/workspace/app/.secrets/deepseek.api_key");
-    expect(config.deepseekApiKeyEnv).toBeUndefined();
+    expect(config.providers.antdigital.credentialEnv).toBeUndefined();
+    expect(config.providers.qiniu.profileDir).toBe(
+      "/workspace/app/.secrets/qiniu-profile",
+    );
+    expect(config.providers.qiniu.credentialFile).toBe(
+      "/workspace/app/.secrets/qiniu.cookie",
+    );
+    expect(config.providers.qiniu.credentialEnv).toBeUndefined();
+    expect(config.providers.ark.profileDir).toBe("/workspace/app/.secrets/ark-profile");
+    expect(config.providers.ark.credentialFile).toBe(
+      "/workspace/app/.secrets/ark.cookie",
+    );
+    expect(config.providers.ark.credentialEnv).toBeUndefined();
+    expect(config.providers.deepseek.credentialFile).toBe(
+      "/workspace/app/.secrets/deepseek.api_key",
+    );
+    expect(config.providers.deepseek.credentialEnv).toBeUndefined();
     expect(config.playwrightHeadless).toBe(true);
     expect(config.playwrightChannel).toBe("chrome");
     expect(config.playwrightExecutablePath).toBeUndefined();
@@ -77,31 +95,53 @@ describe("parseConfig", () => {
     );
 
     expect(config.port).toBe(3100);
-    expect(config.deepseekApiKeyEnv).toBe("sk-env-test");
-    expect(config.deepseekApiKeyFile).toBe("/workspace/app/secrets/ds.key");
-    expect(config.traeProfileDir).toBe("/workspace/app/profiles/trae");
-    expect(config.qoderProfileDir).toBe("/workspace/app/profiles/qoder");
-    expect(config.doubaoWorkProfileDir).toBe("/workspace/app/profiles/doubao-work");
-    expect(config.doubaoWorkCookieFile).toBe("/workspace/app/secrets/doubao.cookie");
-    expect(config.doubaoWorkCookieEnv).toBe("sessionid=env-test; sid_tt=tt-test");
-    expect(config.doubaoWorkHeadless).toBe(false);
-    expect(config.loomyProfileDir).toBe("/workspace/app/profiles/loomy");
-    expect(config.loomyCookieFile).toBe("/workspace/app/secrets/loomy.cookie");
-    expect(config.loomyCookieEnv).toBe("loomy_web_session=env-test");
-    expect(config.antdigitalProfileDir).toBe("/workspace/app/profiles/antdigital");
-    expect(config.antdigitalCookieFile).toBe("/workspace/app/secrets/antdigital.cookie");
-    expect(config.antdigitalCookieEnv).toBe("session=env-test; alid=1");
-    expect(config.qiniuProfileDir).toBe("/workspace/app/profiles/qiniu");
-    expect(config.qiniuCookieFile).toBe("/workspace/app/secrets/qiniu.cookie");
-    expect(config.qiniuCookieEnv).toBe("session=qiniu-env; qiniu_token=1");
-    expect(config.arkProfileDir).toBe("/workspace/app/profiles/ark");
-    expect(config.arkCookieFile).toBe("/workspace/app/secrets/ark.cookie");
-    expect(config.arkCookieEnv).toBe("csrfToken=env-csrf; sessionid=ark-env");
+    expect(config.providers.deepseek.credentialEnv).toBe("sk-env-test");
+    expect(config.providers.deepseek.credentialFile).toBe(
+      "/workspace/app/secrets/ds.key",
+    );
+    expect(config.providers.trae.profileDir).toBe("/workspace/app/profiles/trae");
+    expect(config.providers.qoder.profileDir).toBe("/workspace/app/profiles/qoder");
+    expect(config.providers["doubao-work"].profileDir).toBe(
+      "/workspace/app/profiles/doubao-work",
+    );
+    expect(config.providers["doubao-work"].credentialFile).toBe(
+      "/workspace/app/secrets/doubao.cookie",
+    );
+    expect(config.providers["doubao-work"].credentialEnv).toBe(
+      "sessionid=env-test; sid_tt=tt-test",
+    );
+    expect(config.providers["doubao-work"].headless).toBe(false);
+    expect(config.providers.loomy.profileDir).toBe("/workspace/app/profiles/loomy");
+    expect(config.providers.loomy.credentialFile).toBe(
+      "/workspace/app/secrets/loomy.cookie",
+    );
+    expect(config.providers.loomy.credentialEnv).toBe("loomy_web_session=env-test");
+    expect(config.providers.antdigital.profileDir).toBe(
+      "/workspace/app/profiles/antdigital",
+    );
+    expect(config.providers.antdigital.credentialFile).toBe(
+      "/workspace/app/secrets/antdigital.cookie",
+    );
+    expect(config.providers.antdigital.credentialEnv).toBe(
+      "session=env-test; alid=1",
+    );
+    expect(config.providers.qiniu.profileDir).toBe("/workspace/app/profiles/qiniu");
+    expect(config.providers.qiniu.credentialFile).toBe(
+      "/workspace/app/secrets/qiniu.cookie",
+    );
+    expect(config.providers.qiniu.credentialEnv).toBe("session=qiniu-env; qiniu_token=1");
+    expect(config.providers.ark.profileDir).toBe("/workspace/app/profiles/ark");
+    expect(config.providers.ark.credentialFile).toBe(
+      "/workspace/app/secrets/ark.cookie",
+    );
+    expect(config.providers.ark.credentialEnv).toBe(
+      "csrfToken=env-csrf; sessionid=ark-env",
+    );
     expect(config.playwrightHeadless).toBe(false);
     expect(config.playwrightChannel).toBe("msedge");
     expect(config.playwrightPollMs).toBe(0);
     expect(config.playwrightLoginTimeoutMs).toBe(120_000);
-    expect(config.workbuddyProfileDir).toBe("/workspace/app/profiles/wb");
+    expect(config.providers.workbuddy.profileDir).toBe("/workspace/app/profiles/wb");
   });
 
   it("rejects invalid boolean and numeric values", () => {
