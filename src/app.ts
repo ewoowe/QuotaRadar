@@ -47,6 +47,12 @@ import {
   type QiniuCookieSource,
 } from "./providers/qiniu/cookie.js";
 import {
+  findArkCsrfToken,
+  looksLikeSetCookieHeader as looksLikeArkSetCookieHeader,
+  normalizeArkCookie,
+  type ArkCookieSource,
+} from "./providers/ark/cookie.js";
+import {
   CookieFileError,
   clearCookieFile,
   saveCookieToFile,
@@ -58,6 +64,8 @@ import type { AntDigitalService } from "./services/antdigital-service.js";
 import type { AntDigitalPlaywrightController } from "./services/antdigital-playwright-collector.js";
 import type { QiniuPlaywrightController } from "./services/qiniu-playwright-collector.js";
 import type { QiniuService } from "./services/qiniu-service.js";
+import type { ArkPlaywrightController } from "./services/ark-playwright-collector.js";
+import type { ArkService } from "./services/ark-service.js";
 import type { QoderPlaywrightController } from "./services/qoder-playwright-collector.js";
 import type { QoderService } from "./services/qoder-service.js";
 import type { DoubaoWorkPlaywrightController } from "./services/doubao-work-playwright-collector.js";
@@ -76,6 +84,8 @@ export interface BuildAppOptions {
   antdigitalPlaywright?: AntDigitalPlaywrightController;
   qiniuService?: QiniuService;
   qiniuPlaywright?: QiniuPlaywrightController;
+  arkService?: ArkService;
+  arkPlaywright?: ArkPlaywrightController;
   traeService?: TraeService;
   traePlaywright?: TraePlaywrightController;
   qoderService?: QoderService;
@@ -91,6 +101,9 @@ export interface BuildAppOptions {
     setCredential?(value: string | null): void;
   };
   qiniuCookieSource?: QiniuCookieSource & {
+    setCredential?(value: string | null): void;
+  };
+  arkCookieSource?: ArkCookieSource & {
     setCredential?(value: string | null): void;
   };
   qoderCookieSource?: QoderCookieSource & { setCredential?(value: string | null): void };
@@ -600,6 +613,148 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
     app.post("/api/qiniu/playwright/sync", async (_request, reply) =>
       sendEnvelope(reply, await qiniuPlaywright.syncNow()),
+    );
+  }
+
+  const ark = options.arkService;
+  const arkPlaywright = options.arkPlaywright;
+  if (ark) {
+    app.get("/api/ark/quota", async (_request, reply) =>
+      sendEnvelope(reply, await ark.getQuota()),
+    );
+
+    app.post("/api/ark/refresh", async (_request, reply) => {
+      if (arkPlaywright) {
+        const cookie = await options.arkCookieSource?.getCookie().catch(() => null);
+        if (cookie) {
+          return sendEnvelope(reply, await ark.getQuota({ force: true }));
+        }
+        return sendEnvelope(reply, await arkPlaywright.syncNow());
+      }
+      return sendEnvelope(reply, await ark.getQuota({ force: true }));
+    });
+
+    app.post("/api/ark/cookie", { bodyLimit: 1_000_000 }, async (request, reply) => {
+      const raw = readCookieFromBody(request.body);
+      if (!raw) {
+        return cookieErrorReply(
+          reply,
+          "ARK_COOKIE_EMPTY",
+          "请在输入框粘贴火山方舟控制台的完整 Cookie 请求头。",
+        );
+      }
+      if (looksLikeArkSetCookieHeader(raw)) {
+        return cookieErrorReply(
+          reply,
+          "ARK_COOKIE_INVALID",
+          "复制的是 Set-Cookie 响应头（含 expires / domain / path 等属性），不是 Request Headers 里的完整 Cookie，请重新复制。",
+        );
+      }
+      const header = normalizeArkCookie(raw);
+      if (!header) {
+        return cookieErrorReply(
+          reply,
+          "ARK_COOKIE_INVALID",
+          "Cookie 中没有有效的 key=value 登录态，请从 console.volcengine.com 的接口请求头复制完整 Cookie（需包含 csrfToken）。",
+        );
+      }
+      if (!findArkCsrfToken(header)) {
+        return cookieErrorReply(
+          reply,
+          "ARK_COOKIE_INVALID",
+          "Cookie 中缺少 csrfToken，请从已登录的 console.volcengine.com 接口请求头复制完整 Cookie（需包含 csrfToken）。",
+        );
+      }
+      try {
+        const saved = await saveCookieToFile(
+          options.config.arkCookieFile,
+          header,
+          normalizeArkCookie,
+        );
+        await arkPlaywright?.clearCredentials?.().catch(() => undefined);
+        options.arkCookieSource?.setCredential?.(header);
+        ark.clearSnapshot();
+        let quota = arkPlaywright
+          ? await arkPlaywright.syncNow().catch(() => null)
+          : await ark.getQuota({ force: true });
+        if (!quota) {
+          quota = await ark.getQuota();
+        }
+        if (arkPlaywright && quota.status !== "ok") {
+          ark.clearSnapshot();
+        }
+        return reply.send({ ok: true, saved: true, pairs: saved.pairs, quota });
+      } catch (error) {
+        if (error instanceof CookieFileError) {
+          return cookieErrorReply(reply, `ARK_${error.code}`, error.message);
+        }
+        return cookieErrorReply(
+          reply,
+          "ARK_COOKIE_WRITE_FAILED",
+          error instanceof Error ? error.message : "写入火山方舟 Cookie 文件失败。",
+        );
+      }
+    });
+
+    app.delete("/api/ark/cookie", async (_request, reply) => {
+      options.arkCookieSource?.setCredential?.(null);
+      await clearCookieFile(options.config.arkCookieFile);
+      await arkPlaywright?.clearCredentials?.().catch(() => undefined);
+      ark.clearSnapshot();
+      return reply.send({ ok: true, cleared: true });
+    });
+  }
+
+  if (arkPlaywright) {
+    app.get("/api/ark/playwright/status", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send(arkPlaywright.getStatus());
+    });
+
+    app.post("/api/ark/playwright/login/start", async (request, reply) => {
+      const body =
+        request.body && typeof request.body === "object"
+          ? (request.body as { reset?: unknown })
+          : {};
+      const reset = body.reset === true;
+      reply.header("cache-control", "no-store");
+      try {
+        if (reset) {
+          options.arkCookieSource?.setCredential?.(null);
+          await clearCookieFile(options.config.arkCookieFile);
+          ark?.clearSnapshot();
+        }
+        return reply.send(await arkPlaywright.startLogin({ reset }));
+      } catch (error) {
+        return reply.status(500).send({
+          error: {
+            code: "ARK_PLAYWRIGHT_LOGIN_START_FAILED",
+            message:
+              error instanceof Error
+                ? error.message
+                : "启动火山方舟 Playwright 登录失败。",
+          },
+        });
+      }
+    });
+
+    app.post("/api/ark/playwright/login/cancel", async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send(await arkPlaywright.cancelLogin());
+    });
+
+    app.get("/api/ark/playwright/login/screenshot", async (_request, reply) => {
+      const screenshot = arkPlaywright.getScreenshot();
+      if (!screenshot) {
+        return reply.status(404).send({ error: "screenshot_not_available" });
+      }
+      reply.header("content-type", "image/png");
+      reply.header("cache-control", "no-store");
+      return reply.send(screenshot.buffer);
+    });
+
+    app.post("/api/ark/playwright/sync", async (_request, reply) =>
+      sendEnvelope(reply, await arkPlaywright.syncNow()),
     );
   }
 

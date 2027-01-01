@@ -4,12 +4,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.js";
 import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
+import type { ArkCookieSource } from "../src/providers/ark/cookie.js";
 import { AntDigitalPlaywrightCollector } from "../src/services/antdigital-playwright-collector.js";
 import { PlaywrightWorkBuddyCollector } from "../src/services/playwright-collector.js";
 import { writePlaywrightCookieJar } from "../src/services/playwright-cookie-jar.js";
 import { AntDigitalService } from "../src/services/antdigital-service.js";
 import { QiniuPlaywrightCollector } from "../src/services/qiniu-playwright-collector.js";
 import { QiniuService } from "../src/services/qiniu-service.js";
+import { ArkPlaywrightCollector } from "../src/services/ark-playwright-collector.js";
+import { ArkService } from "../src/services/ark-service.js";
 import { QuotaService } from "../src/services/quota-service.js";
 import { TraePlaywrightCollector } from "../src/services/trae-playwright-collector.js";
 import { TraeService } from "../src/services/trae-service.js";
@@ -51,29 +54,54 @@ const browserMock = vi.hoisted(() => {
         goto: async (url: string) => {
           this.currentUrl = url;
           if (this.login) {
-            this.cookieStore.push(
-              url.includes("qiniu.com")
-                ? {
-                    name: "qiniu_session",
-                    value: "qiniu-session",
-                    domain: ".qiniu.com",
-                    path: "/",
-                    expires: -1,
-                    httpOnly: true,
-                    secure: true,
-                    sameSite: "Lax",
-                  }
-                : {
-                    name: "ant_session",
-                    value: "ant-session",
-                    domain: ".antdigital.com",
-                    path: "/",
-                    expires: -1,
-                    httpOnly: true,
-                    secure: true,
-                    sameSite: "Lax",
-                  },
-            );
+            if (url.includes("console.volcengine.com")) {
+              this.cookieStore.push(
+                {
+                  name: "csrfToken",
+                  value: "csrf-123",
+                  domain: ".volcengine.com",
+                  path: "/",
+                  expires: -1,
+                  httpOnly: false,
+                  secure: true,
+                  sameSite: "Lax",
+                },
+                {
+                  name: "sessionid",
+                  value: "ark-session",
+                  domain: ".volcengine.com",
+                  path: "/",
+                  expires: -1,
+                  httpOnly: true,
+                  secure: true,
+                  sameSite: "Lax",
+                },
+              );
+            } else {
+              this.cookieStore.push(
+                url.includes("qiniu.com")
+                  ? {
+                      name: "qiniu_session",
+                      value: "qiniu-session",
+                      domain: ".qiniu.com",
+                      path: "/",
+                      expires: -1,
+                      httpOnly: true,
+                      secure: true,
+                      sameSite: "Lax",
+                    }
+                  : {
+                      name: "ant_session",
+                      value: "ant-session",
+                      domain: ".antdigital.com",
+                      path: "/",
+                      expires: -1,
+                      httpOnly: true,
+                      secure: true,
+                      sameSite: "Lax",
+                    },
+              );
+            }
           }
         },
         waitForTimeout: async () => undefined,
@@ -307,6 +335,29 @@ function antPayload() {
   };
 }
 
+function arkPayload() {
+  return {
+    items: [
+      {
+        FoundationModelName: "doubao-seed-2.0",
+        DisplayName: "豆包 Seed 2.0",
+        VendorName: "字节跳动",
+        State: "Available",
+        InferenceFreeUsage: { Total: 1000, Consumed: 400 },
+      },
+    ],
+    totalCount: 1,
+  };
+}
+
+function arkCookieSource(): ArkCookieSource {
+  return {
+    getCookie: async () => null,
+    describe: () => "empty-ark-cookie",
+    setCredential: () => undefined,
+  };
+}
+
 function qiniuCookieSource(): QiniuCookieSource {
   return {
     getCookie: async () => null,
@@ -324,6 +375,56 @@ function antCookieSource(): AntDigitalCookieSource {
 }
 
 describe("QR login session persistence", () => {
+
+  it("keeps Ark csrfToken and session cookies across the login context close and the next refresh", async () => {
+    const profileDir = path.join(TEMP_ROOT, "ark-profile");
+    const cookieSource = arkCookieSource();
+    const fetcher = { fetchQuota: vi.fn(async () => arkPayload()) };
+    const service = new ArkService({
+      cookieSource,
+      fetcher,
+      cacheTtlMs: 60_000,
+      now: () => new Date(NOW),
+    });
+    const collector = new ArkPlaywrightCollector({
+      profileDir,
+      headless: true,
+      channel: "chrome",
+      executablePath: undefined,
+      pollIntervalMs: 0,
+      loginTimeoutMs: 60_000,
+      arkService: service,
+      fetcher,
+      cookieSource,
+      now: () => new Date(NOW),
+    });
+
+    const status = await collector.startLogin({ reset: true });
+    expect(status).toMatchObject({ loggedIn: true, loginState: "authenticated" });
+    const jarPath = path.join(TEMP_ROOT, "ark-playwright-cookies.json");
+    expect((await stat(jarPath)).mode & 0o777).toBe(0o600);
+    const saved = JSON.parse(await readFile(jarPath, "utf8")) as {
+      cookies: Array<{ name: string; expires: number }>;
+    };
+    expect(saved.cookies).toEqual([
+      expect.objectContaining({ name: "csrfToken", expires: -1 }),
+      expect.objectContaining({ name: "sessionid", expires: -1 }),
+    ]);
+    expect(browserMock.persistent.get(profileDir)).toEqual([]);
+
+    const envelope = await collector.syncNow();
+    expect(envelope).toMatchObject({ status: "ok" });
+    expect(fetcher.fetchQuota).toHaveBeenLastCalledWith(
+      expect.stringContaining("csrfToken=csrf-123"),
+    );
+    expect(fetcher.fetchQuota).toHaveBeenLastCalledWith(
+      expect.stringContaining("sessionid=ark-session"),
+    );
+    expect(browserMock.launched.map((item) => item.login)).toEqual([true, false]);
+
+    await collector.clearCredentials();
+    await expect(access(jarPath)).rejects.toThrow();
+  });
   it("keeps a Qiniu session cookie across the login context close and the next refresh", async () => {
     const profileDir = path.join(TEMP_ROOT, "qiniu-profile");
     const cookieSource = qiniuCookieSource();

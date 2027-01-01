@@ -1,6 +1,6 @@
 # QuotaRadar 额度雷达
 
-个人 AI 账户额度聚合看板。当前接入 **腾讯 WorkBuddy**、**DeepSeek 开放平台**、**Trae CN**、**豆包工作**、**Qoder CN**、**Loomy（讯飞 Loomy）**、**蚂蚁数科 MaaS（Token Plan）** 与 **七牛云**：WorkBuddy 展示积分、可用批次与到期时间，DeepSeek 展示官方账户余额，Trae 展示积分、套餐与周期消耗，豆包工作展示可用点数、套餐 / 赠送构成与额度批次，Qoder CN 展示 Credits、套餐与资源包到期明细，Loomy 展示可用积分、近 7 天消耗、消耗构成与积分明细，蚂蚁数科 MaaS 展示 Token Plan for Agent 的可用 Credits、额度消耗与套餐包明细，七牛云展示财务中心资源包余量、有效期、当月用量与资源包明细。
+个人 AI 账户额度聚合看板。当前接入 **腾讯 WorkBuddy**、**DeepSeek 开放平台**、**Trae CN**、**豆包工作**、**Qoder CN**、**Loomy（讯飞 Loomy）**、**蚂蚁数科 MaaS（Token Plan）**、**七牛云** 与 **火山方舟（Volcengine Ark）**：WorkBuddy 展示积分、可用批次与到期时间，DeepSeek 展示官方账户余额，Trae 展示积分、套餐与周期消耗，豆包工作展示可用点数、套餐 / 赠送构成与额度批次，Qoder CN 展示 Credits、套餐与资源包到期明细，Loomy 展示可用积分、近 7 天消耗、消耗构成与积分明细，蚂蚁数科 MaaS 展示 Token Plan for Agent 的可用 Credits、额度消耗与套餐包明细，七牛云展示财务中心资源包余量、有效期、当月用量与资源包明细，火山方舟默认通过抖音授权扫码登录展示模型开通状态与免费推理 / 数据权限资源包额度。
 
 > 本 README 描述**当前实际实现**：单进程 Fastify 服务、进程内快照缓存、原生前端看板，加上本机浏览器扩展 / Playwright 采集。
 > 早期目标设计草案见 [QuotaRadar 设计与架构](docs/QuotaRadar-%E8%AE%BE%E8%AE%A1%E4%B8%8E%E6%9E%B6%E6%9E%84.md)（PostgreSQL、独立 Worker、任务队列、SSE、登录鉴权、告警预测等），**尚未实现**，不能据此判断当前架构与能力。
@@ -12,7 +12,7 @@
 ```text
 用户本机
 ├─ 浏览器看板 web/（原生 HTML / CSS / JS，无需前端构建）
-│    └─ 每 60 秒轮询八个平台接口；当前平台标签存 localStorage
+│    └─ 每 60 秒轮询九个平台接口；当前平台标签存 localStorage
 ├─ 浏览器扩展 extension/（MV3，在已登录页面 MAIN world 取数）
 │    └─ POST /api/ingest/workbuddy（仅上报额度，不上传 Cookie）
 │
@@ -22,6 +22,7 @@
      ├─ DeepSeekService：API Key 余额缓存
      ├─ AntDigitalService：蚂蚁数科 MaaS 登录 Cookie / 浏览器会话额度缓存
      ├─ QiniuService：七牛云金融资源包 Cookie / 浏览器会话额度缓存
+     ├─ ArkService：火山方舟模型开通管理 Cookie / 浏览器会话额度缓存
      ├─ TraeService / QoderService / DoubaoWorkService / LoomyService：最近一次采集快照
      ├─ PlaywrightWorkBuddyCollector ─┐
      ├─ TraePlaywrightCollector ──────┤
@@ -29,10 +30,11 @@
      ├─ DoubaoWorkPlaywrightCollector ┤（各自独立持久化 Profile、登录截图、定时采集）
      ├─ LoomyPlaywrightCollector ─────┤
      ├─ AntDigitalPlaywrightCollector ┤
-     └─ QiniuPlaywrightCollector ─────┘
+     ├─ QiniuPlaywrightCollector ─────┤
+     └─ ArkPlaywrightCollector ───────┘
      ┌──────────────┼──────────────────────────────────────────────────────────────┐
  官方 HTTPS     网页私有接口                                                         网页私有接口
- api.deepseek.com  www.workbuddy.cn / www.trae.cn / qoder.com.cn / loomy.xunfei.cn / maas.antdigital.com / portal.qiniu.com  www.doubao.com
+ api.deepseek.com  www.workbuddy.cn / www.trae.cn / qoder.com.cn / loomy.xunfei.cn / maas.antdigital.com / portal.qiniu.com / console.volcengine.com  www.doubao.com
  /user/balance     /billing/meter/* · CheckLogin · /api/v2/me/... · /api/workspace/* · /api/v1/tenants/...  /alice/.../overview/
 ```
 
@@ -44,8 +46,9 @@
 | `DeepSeekService` | 官方 `GET /user/balance`（Bearer API Key） | 按 `QUOTA_CACHE_TTL_SECONDS`（默认 60 秒）缓存 | `force: true` 绕过缓存；失败保留旧快照并标记过期，401 清除缓存 |
 | `AntDigitalService` | 接收蚂蚁数科 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `maas.antdigital.com` 的 `userInfo`、`credit/plan/overview` 与 `credit/plan/packages` | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回，超过 `max(10 分钟, 2.5×PLAYWRIGHT_POLL_SECONDS)` 标记过期；Cookie 无效或登录态过期（401/403/登录跳转）清除缓存并返回 `auth_required` |
 | `QiniuService` | 接收七牛云 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `portal.qiniu.com` 的资源包列表与当月用量接口 | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回并标记过期；Cookie 无效或登录态过期（401/403 / SSO 跳转）清除缓存并返回 `auth_required` |
+| `ArkService` | 接收火山方舟 Playwright Collector 的浏览器会话快照，或网页 Cookie 直连 `console.volcengine.com` 的 `ListModelActivations` 接口 | Playwright 快照优先槽位 + Cookie 结果缓存（默认 60 秒） | Playwright 快照优先返回并标记过期；Cookie 缺少 `csrfToken`、无登录态（401 / `NotLogin` / `InvalidCSRFToken`）或登录跳转时清除缓存并返回 `auth_required` |
 | `TraeService` / `QoderService` / `DoubaoWorkService` / `LoomyService` | 仅接收各自 Playwright Collector（或 Qoder / 豆包工作 / Loomy Cookie 直连）采集结果 | 最近一次快照 | 超过同一个 `ingestStaleAfterMs` 标记 `stale: true`；无快照时返回 `not_configured` |
-| 七个 Playwright Collector | `chromium.launchPersistentContext` 按需启动浏览器，页面内执行取数 JS | 登录状态、二维码截图、定时器、进行中的任务 | 登录/采集各串行去重；采集结束立即 `context.close()`；自动同步间隔 `PLAYWRIGHT_POLL_SECONDS`，启动时若已有 Profile 会先采集一次 |
+| 八个 Playwright Collector | `chromium.launchPersistentContext` 按需启动浏览器，页面内执行取数 JS | 登录状态、二维码截图、定时器、进行中的任务 | 登录/采集各串行去重；采集结束立即 `context.close()`；自动同步间隔 `PLAYWRIGHT_POLL_SECONDS`，启动时若已有 Profile 会先采集一次 |
 
 约定：
 
@@ -151,6 +154,19 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `QINIU_PROFILE_DIR` 控制。
 - 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [七牛云财务中心资源包页面](https://portal.qiniu.com/financial/orders/respack-mgr/all) 为准。
 
+## 火山方舟接入（模型开通管理与免费推理额度）
+
+火山方舟控制台开通管理页 `https://console.volcengine.com/ark/region:cn-beijing/openManagement?LLM=%7B%7D&advancedActiveKey=model` 没有面向个人账户的公开额度 API。QuotaRadar 支持**抖音授权扫码登录（Playwright 持久化会话，默认方式）**与**备用 Cookie 直连**两种方式读取同一套控制台私有接口，展示可用免费推理额度汇总、免费总额度 / 已消耗 / 已过期回收、已开通模型数，以及模型免费额度与开通状态明细（免费推理额度、数据权限资源包、已用与剩余 tokens）。
+
+- 扫码登录（推荐，默认抖音授权）：在火山方舟标签页点击「启动火山方舟扫码登录」，后端用 Playwright 打开上述开通管理页面。未登录时自动点击页面「登录」按钮打开登录弹窗，并在「其他登录方式」中点击抖音图标跳转到 `open.douyin.com/platform/oauth/pc/auth` 授权页，把 178×178 的二维码截到看板；使用抖音 App 扫码并在手机上确认授权后，页面回调 `signin.volcengine.com` 并回到 `console.volcengine.com`，后端自动调用 `POST /api/top/ark/cn-beijing/2024-01-01/ListModelActivations` 采集并把登录态持久化到 `.secrets/ark-profile` 与 `.secrets/ark-playwright-cookies.json`（会话 Cookie 文件，权限 600，包含 `.volcengine.com` 域的 `csrfToken` 会话 Cookie，重启浏览器后自动恢复），之后按 `PLAYWRIGHT_POLL_SECONDS` 定时采集。
+- 扫码登录生命周期：等待登录时看板显示抖音授权二维码与「刷新登录页」「取消登录」；登录成功后显示「立即采集」「重新登录」「清除凭据」；登录等待超时、Cookie 失效或登录态过期时返回登录/接入页，需要重新扫码。重新登录会清理旧 Cookie、重建 Profile 并清空旧会话与缓存。
+- 直连 Cookie（备用，无需启动浏览器）：在火山方舟标签页的接入指引（或登录失效提示）中**粘贴 Cookie 到页面输入框**，点击「保存并采集」，后端会先清理旧 Playwright 会话，再校验（拒绝 Set-Cookie 响应头、空内容与缺少 `csrfToken`）并写入 `.secrets/ark.cookie`（权限 600），随后立即调用 `ListModelActivations`（`PageSize=100` 自动分页）采集一次；也可以手动写入该文件或设置环境变量 `ARK_COOKIE`。请求时会把 Cookie 里的 `csrfToken` 同步放到 `X-Csrf-Token` 请求头。
+- Cookie 获取：在浏览器登录火山方舟控制台并打开开通管理页，打开开发者工具 Network，刷新页面或切换模型标签，从任一发往 `console.volcengine.com` 的接口请求（如 `ListModelActivations`）的 Request Headers 复制完整 `Cookie` 请求头（必须包含 `csrfToken`）。Cookie 等同于登录态，请勿提交到 Git。
+- 数据口径：`ListModelActivations` 返回的每个模型按 `InferenceFreeUsage`（或 `InitialInferenceFreeUsage`）加上 `ResourcePackItems` / `FreeResourcePackItems` 中 `FreeInference` 与 `DataPermission` 类型资源包的 `Total`、`Consumed`、`Reclaimed` 汇总；免费剩余额度按 `Total - Consumed - Reclaimed` 计算，汇总额度为各模型之和（各模型免费额度独立计算）。已开通状态映射 `State=Available`（兼容 `Activated` / `Enabled`）。卡片优先列出已开通或带免费额度的模型，其余模型数量在汇总中体现；最终额度与开通状态以控制台为准。
+- 失效与清理：Cookie 无效、缺少 `csrfToken`、登录态过期或接口返回 401 / `NotLogin` / `InvalidCSRFToken` / 登录跳转时返回 `ARK_AUTH_REQUIRED`；Playwright 采集鉴权失败时清空当前快照、登录标记、会话 Cookie 文件与 Profile 登录状态并返回 `expired`。看板都会回到登录/接入页，页面停止自动轮询，重新扫码或粘贴即可。数据页、登录/接入页和浏览器采集面板都有「清除凭据」按钮，会删除 `.secrets/ark.cookie`、运行时覆盖、`.secrets/ark-profile`、登录标记、`.secrets/ark-playwright-cookies.json` 与内存快照并返回登录/接入页。
+- 复用 Playwright 的浏览器配置：`PLAYWRIGHT_CHANNEL`、`PLAYWRIGHT_EXECUTABLE_PATH`、`PLAYWRIGHT_HEADLESS`、`PLAYWRIGHT_POLL_SECONDS`、`PLAYWRIGHT_LOGIN_TIMEOUT_SECONDS`；Profile 目录单独由 `ARK_PROFILE_DIR` 控制。
+- 限制：相关接口属于网页私有接口，非官方公开 API，可能随平台改版失效；请仅在本机个人账户使用，并以 [火山方舟控制台开通管理页面](https://console.volcengine.com/ark/region:cn-beijing/openManagement?LLM=%7B%7D&advancedActiveKey=model) 为准。
+
 ## 豆包工作接入（Playwright 网页额度）
 
 豆包工作与豆包订阅的额度管理页 `https://www.doubao.com/member/quota-management` 没有面向个人账户的公开 API。提供浏览器 Cookie 后，QuotaRadar 可**完全不启动 Playwright**，直接用 Node 请求该私有 `overview` 接口；未提供 Cookie 时再回退到 Playwright 扫码登录：
@@ -202,7 +218,8 @@ Loomy（讯飞 Loomy，`https://loomy.xunfei.cn/profile/usage`）个人用量页
 - Loomy 网页积分与用量采集：Cookie 直连或手机号验证码登录一次后，定时读取可用积分、近 7 天消耗、消耗构成与积分明细
 - 蚂蚁数科 MaaS 网页额度采集：支付宝扫码登录（Playwright 持久化会话，自动定时采集并展示二维码）或 Cookie 直连读取 Token Plan for Agent 的可用 Credits、总额度、累计 / 本月消耗、生效套餐数量与套餐包明细
 - 七牛云网页资源包采集：微信扫码登录（Playwright 持久化会话，无头模式自动切换微信登录并展示二维码）或 Cookie 直连读取财务中心资源包余量、有效期、当月用量与资源包明细
-- 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS 与七牛云之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，后台同步与每 60 秒的前端轮询继续运行
+- 火山方舟网页模型额度采集：默认抖音授权扫码登录（Playwright 持久化会话，自动打开登录弹窗并选择抖音授权）或 Cookie 直连读取模型开通状态、免费推理额度与数据权限资源包明细
+- 左侧平台标签菜单：在 WorkBuddy、DeepSeek、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS、七牛云与火山方舟之间切换当前视图（选择保存在 `localStorage`），顶部刷新按钮只刷新当前平台，后台同步与每 60 秒的前端轮询继续运行
 - 手动 Cookie / API Key 备用通道，凭据缺失/无效/上游异常完整提示
 - 各凭据平台提供「清除凭据」按钮：后台清理已保存的 Key / Cookie、登录标记、浏览器会话与内存快照，接口返回 `not_configured`，页面立即回到登录/接入页，可粘贴新的凭据；Key 或 Cookie 无效时同样返回登录/接入页
 - 本地运行，默认监听 `127.0.0.1:3000`
@@ -219,7 +236,7 @@ cp .env.example .env
 npm run dev
 ```
 
-打开 <http://127.0.0.1:3000>。左侧是 **WorkBuddy / DeepSeek / Trae / Qoder CN / 豆包工作 / Loomy / 蚂蚁数科 / 七牛云** 八个平台标签，当前视图保存在浏览器 `localStorage`；顶部「刷新额度」只刷新当前平台，后台自动采集和每 60 秒的轮询不受切换影响。首次没有数据时，WorkBuddy 视图显示接入指引及其下方的 **Playwright 浏览器采集** 面板，其他平台视图各自显示接入指引。
+打开 <http://127.0.0.1:3000>。左侧是 **WorkBuddy / DeepSeek / Trae / Qoder CN / 豆包工作 / Loomy / 蚂蚁数科 / 七牛云 / 火山方舟** 九个平台标签，当前视图保存在浏览器 `localStorage`；顶部「刷新额度」只刷新当前平台，后台自动采集和每 60 秒的轮询不受切换影响。首次没有数据时，WorkBuddy 视图显示接入指引及其下方的 **Playwright 浏览器采集** 面板，其他平台视图各自显示接入指引。
 
 DeepSeek 接入最简单：在 <https://platform.deepseek.com/api_keys> 创建 API Key，切换到左侧 **DeepSeek** 标签，直接粘贴到接入页输入框并点击「保存并检测」（后端写入 `.secrets/deepseek.api_key`，权限 600）；也可以手动写入该文件后点击「重新检测」，不需要浏览器或 Playwright。API Key 无效时会停留在接入页；点击「清除凭据」可删除 Key 并返回接入页重新粘贴。
 
@@ -234,6 +251,8 @@ Loomy 接入（推荐 Cookie 直连）：在你自己的浏览器或 Loomy 桌�
 蚂蚁数科接入（支付宝扫码登录 / Cookie 直连）：在左侧切换到 **蚂蚁数科** 标签，点击「启动蚂蚁数科扫码登录」，用支付宝 App 扫描看板中显示的二维码并在手机上确认，登录成功后会自动采集 Token Plan for Agent Credits 与套餐包明细并定时更新；登录态保存在 `.secrets/antdigital-profile`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://maas.antdigital.com/console/token-plan-agent`，从任一 `maas.antdigital.com` 请求的 Request Headers 复制完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/antdigital.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile 与缓存并重新登录或粘贴。
 
 七牛云接入（微信扫码登录 / Cookie 直连）：在左侧切换到 **七牛云** 标签，点击「启动七牛云扫码登录」，无头模式会自动切换到「微信登录」并展示二维码，用微信扫一扫并在手机上确认，登录成功后自动采集财务中心资源包余量、当月用量与明细并定时更新；登录态保存在 `.secrets/qiniu-profile`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://portal.qiniu.com/financial/orders/respack-mgr/all`，从任一 `portal.qiniu.com` 请求的 Request Headers 复制完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/qiniu.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile 与缓存并重新登录或粘贴。
+
+火山方舟接入（默认抖音授权扫码 / Cookie 直连）：在左侧切换到 **火山方舟** 标签，点击「启动火山方舟扫码登录」，后端会打开控制台开通管理页并自动点击登录弹窗中的抖音授权图标，用抖音 App 扫描看板显示的二维码并在手机上确认；登录成功后自动采集模型开通状态、免费推理额度与资源包明细并定时更新，登录态保存在 `.secrets/ark-profile` 与 `.secrets/ark-playwright-cookies.json`，可在浏览器采集面板点击「立即采集」「重新登录」或「清除凭据」。也可以在你自己的浏览器登录 `https://console.volcengine.com/ark/region:cn-beijing/openManagement?LLM=%7B%7D&advancedActiveKey=model`，从任一 `console.volcengine.com` 请求的 Request Headers 复制包含 `csrfToken` 的完整 `Cookie`，粘贴到接入指引的输入框并点击「保存并采集」（写入 `.secrets/ark.cookie`）；Cookie 无效或扫码登录失效时会回到登录/接入页，点击「清除凭据」可删除本机 Cookie、浏览器 Profile、会话 Cookie 文件与缓存并重新登录或粘贴。
 
 ### 方式一：Playwright 浏览器采集（自动定时）
 
@@ -411,12 +430,34 @@ npm run start:prod
                  └─ normalizeQiniuSnapshot → acceptDirectSnapshot → GET /api/qiniu/quota 与看板展示
 ```
 
+### 火山方舟（模型开通管理与免费推理额度）
+
+```text
+方式一：抖音授权扫码登录（默认）
+看板点击「启动火山方舟扫码登录」
+  └─ ArkPlaywrightCollector 启动持久化 Profile（.secrets/ark-profile）并恢复会话 Cookie 文件
+       ├─ 未登录：打开 console.volcengine.com/ark/.../openManagement
+       │    ├─ 自动点击「登录」打开弹窗，再点击「其他登录方式」中的抖音图标
+       │    ├─ 跳转 open.douyin.com/platform/oauth/pc/auth → 截取 img.semi-image-img 二维码到看板
+       │    └─ 每 2 秒轮询回跳 console.volcengine.com；抖音扫码确认后自动回调
+       └─ 已登录：从 context.cookies 拼 Cookie（含 csrfToken）→ ArkClient 采集 → acceptSnapshot（优先快照）
+            └─ POST https://console.volcengine.com/api/top/ark/cn-beijing/2024-01-01/ListModelActivations（X-Csrf-Token）
+                 └─ normalizeArkSnapshot → ArkService → 定时 syncNow + 写登录标记与会话 Cookie 文件
+
+方式二：Cookie 直连（备用）
+看板粘贴 Cookie / 手动写入文件 / ARK_COOKIE
+  └─ ArkService 读取 .secrets/ark.cookie 或环境变量
+       └─ ArkClient（Node fetch，携带 Cookie 与 X-Csrf-Token）
+            └─ POST https://console.volcengine.com/api/top/ark/cn-beijing/2024-01-01/ListModelActivations（分页）
+                 └─ normalizeArkSnapshot → acceptDirectSnapshot → GET /api/ark/quota 与看板展示
+```
+
 - Playwright 与扩展上报共用同一个“优先快照”槽位：最近一次成功采集/上报的快照生效，并覆盖 Cookie 查询结果；只要存在优先快照，`GET /api/quota` 和 `POST /api/quota/refresh` 都不会再尝试服务端 Cookie 查询。
-- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS 与七牛云的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
+- 来源通过 `bucket.source` 区分：Playwright 为 `"playwright"`，扩展为 `"browser_extension"`，手动 Cookie 为 `"web_session"`；Trae / Qoder CN 为 `"playwright"`（Loomy 使用 Playwright 时为 `"playwright"`、Cookie 直连时为 `"web_session"`），DeepSeek 为 `"official_api"`；蚂蚁数科 MaaS、七牛云与火山方舟的 Playwright 浏览器会话为 `"playwright"`、手动 Cookie 为 `"web_session"`。
 - 优先快照与各 Playwright 快照超过有效期未更新时（默认至少 10 分钟，且不短于 2.5 个 Playwright 采集周期），接口返回 `stale: true`，看板显示过期提示。
 - `POST /api/ingest/workbuddy` 仅接受 `https://www.workbuddy.cn`、`chrome-extension://` / `moz-extension://` / `safari-web-extension://` 来源或不带 `Origin` 的本机请求；其他网页来源会被 403 拒绝。
-- 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek、蚂蚁数科 MaaS 与七牛云会在下次轮询时重新查询；扩展模式需要重新点击一次同步。
-- 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS 与七牛云 Cookie 无效时返回 `auth_required`，Playwright 会话鉴权失败时状态变为 `expired` 并清空快照与登录标记，看板同样回到登录/接入页。
+- 服务重启后内存中的快照会丢失：Playwright 模式若已有登录 Profile 与登录标记文件会自动重新采集；DeepSeek、蚂蚁数科 MaaS、七牛云与火山方舟会在下次轮询时重新查询；扩展模式需要重新点击一次同步。
+- 凭据清理与登录失效：`DELETE /api/*/cookie`、`DELETE /api/deepseek/key` 会清理文件、运行时覆盖、内存快照与对应平台的浏览器登录态；Trae 的浏览器登录态通过 `DELETE /api/trae/credentials` 清理。Key / Cookie 无效或 Trae 登录态失效时（`auth_required`）清空快照与登录标记并让看板回到接入/登录页，避免继续展示旧账户数据；蚂蚁数科 MaaS、七牛云与火山方舟 Cookie 无效时返回 `auth_required`，Playwright 会话鉴权失败时状态变为 `expired` 并清空快照与登录标记，看板同样回到登录/接入页。
 
 ## 手动 Cookie（备用）
 
@@ -468,6 +509,9 @@ chmod 600 .secrets/workbuddy.cookie
 | `QINIU_PROFILE_DIR` | `.secrets/qiniu-profile` | 七牛云 Playwright 持久化 Chrome Profile 目录（微信扫码登录） |
 | `QINIU_COOKIE_FILE` | `.secrets/qiniu.cookie` | 七牛云手动 Cookie 文件路径（直连模式） |
 | `QINIU_COOKIE` | 无 | 直接提供七牛云 Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
+| `ARK_PROFILE_DIR` | `.secrets/ark-profile` | 火山方舟 Playwright 持久化 Chrome Profile 目录（抖音授权扫码登录） |
+| `ARK_COOKIE_FILE` | `.secrets/ark.cookie` | 火山方舟手动 Cookie 文件路径（直连模式，需包含 `csrfToken`） |
+| `ARK_COOKIE` | 无 | 直接提供火山方舟 Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
 | `DOUBAO_WORK_PROFILE_DIR` | `.secrets/doubao-work-profile` | 豆包工作 Playwright 持久化 Chrome Profile 目录 |
 | `DOUBAO_WORK_HEADLESS` | 同 `PLAYWRIGHT_HEADLESS` | 豆包工作单独控制是否无头；设为 `false` 打开可见 Chrome 窗口登录 |
 | `DOUBAO_WORK_COOKIE_FILE` | `.secrets/doubao-work.cookie` | 豆包工作手动 Cookie 文件路径 |
@@ -511,6 +555,15 @@ chmod 600 .secrets/workbuddy.cookie
 | `POST /api/qiniu/playwright/login/cancel` | 取消等待中的七牛云扫码登录并关闭登录浏览器上下文 |
 | `GET /api/qiniu/playwright/login/screenshot` | 当前七牛云微信登录二维码 / 登录页 PNG |
 | `POST /api/qiniu/playwright/sync` | 立即用保存的 Cookie 或 Playwright 持久化会话采集一次七牛云资源包与当月用量 |
+| `GET /api/ark/quota` | 火山方舟模型开通状态与免费推理额度封装（Playwright 快照优先，否则 Cookie 直连缓存） |
+| `POST /api/ark/refresh` | 有直连 Cookie 时强制调用 `ListModelActivations`；否则立即用 Playwright 采集一次 |
+| `POST /api/ark/cookie` | 先清理 Playwright 会话，再校验并保存看板粘贴的火山方舟 Cookie 到 `.secrets/ark.cookie`、清空旧快照并立即采集，请求体 `{ "cookie": "..." }`（必须包含 `csrfToken`）；Cookie 无效时返回 `quota.status: "auth_required"` 并让看板回到登录/接入页 |
+| `DELETE /api/ark/cookie` | 清除 `.secrets/ark.cookie`、运行时覆盖、`.secrets/ark-profile`、登录标记、会话 Cookie 文件与内存快照，之后 `GET /api/ark/quota` 返回 `not_configured` 并返回登录/接入页 |
+| `GET /api/ark/playwright/status` | 火山方舟 Playwright 登录与采集状态（含 `loggedIn`、`loginState`、`loginActive`、`hasScreenshot`、`screenshotVersion`、`pollSeconds`、`headless`） |
+| `POST /api/ark/playwright/login/start` | 启动火山方舟抖音授权扫码登录，请求体可选 `{ "reset": true }` 清理旧 Cookie 与 Profile 并重新加载二维码 |
+| `POST /api/ark/playwright/login/cancel` | 取消等待中的火山方舟扫码登录并关闭登录浏览器上下文 |
+| `GET /api/ark/playwright/login/screenshot` | 当前火山方舟抖音授权二维码 / 登录页 PNG |
+| `POST /api/ark/playwright/sync` | 立即用保存的 Cookie 或 Playwright 持久化会话采集一次火山方舟模型额度 |
 | `GET /api/trae/quota` | Trae 最近一次采集的积分与用量封装 |
 | `GET /api/trae/playwright/status` | Trae Playwright 登录与采集状态 |
 | `POST /api/trae/playwright/login/start` | 启动或重启 Trae 扫码登录，请求体可选 `{ "reset": true }` |
@@ -648,6 +701,11 @@ src/
     cookie.ts                      七牛云 Cookie 读取、解析与 Set-Cookie 校验
     client.ts                      Cookie 直连资源包列表（分页）与当月用量客户端
     normalize.ts                   资源包、有效期与当月用量归一化为七牛云快照
+  providers/ark/
+    constants.ts                   火山方舟开通管理页、ListModelActivations 接口地址与来源说明
+    cookie.ts                      火山方舟 Cookie 读取、解析、csrfToken 提取与 Set-Cookie 校验
+    client.ts                      Cookie 直连 ListModelActivations 客户端（分页，X-Csrf-Token）
+    normalize.ts                   模型免费推理 / 数据权限资源包与开通状态归一化为火山方舟快照
   providers/doubao-work/
     constants.ts                   豆包额度管理页与 overview 接口地址
     in-page.ts                     页面内豆包额度 overview 采集 JS 字符串
@@ -670,6 +728,7 @@ src/
     loomy-service.ts               Loomy 最近一次采集快照与过期状态
     antdigital-service.ts          蚂蚁数科 MaaS Playwright 快照优先槽位与 Cookie 结果缓存
     qiniu-service.ts               七牛云 Playwright 快照优先槽位与 Cookie 结果缓存
+    ark-service.ts                 火山方舟 Playwright 快照优先槽位与 Cookie 结果缓存
     playwright-collector.ts        WorkBuddy Playwright 登录会话、二维码截图、定时采集
     trae-playwright-collector.ts   Trae Playwright 登录会话、二维码截图、定时采集
     qoder-playwright-collector.ts  Qoder CN Playwright 登录会话、二维码截图、定时采集
@@ -677,6 +736,7 @@ src/
     loomy-playwright-collector.ts  Loomy Playwright 登录会话、登录页截图、定时采集（优先 Cookie 直连）
     antdigital-playwright-collector.ts 蚂蚁数科 MaaS 支付宝扫码会话、二维码截图、定时采集
     qiniu-playwright-collector.ts  七牛云微信扫码会话、二维码截图、定时采集
+    ark-playwright-collector.ts    火山方舟抖音授权扫码会话、二维码截图、定时采集
 extension/
   manifest.json                    Chromium / Firefox 通用 MV3 清单
   popup.html / popup.css / popup.js 扩展弹窗与页面内取数
@@ -702,7 +762,8 @@ docs/
 - Qoder CN 个人用量没有公开 API，使用 Playwright 在已登录账号用量页内调用 `/api/v2/me/usages/big_model_credits` 与 `/api/v1/me/userplan`（阿里云登录态 + `X-CSRF-TOKEN`）；接口调整后可能出现 `QODER_UPSTREAM_ERROR` / `QODER_ERROR` 或字段缺失，请以官方用量页为准。资源包接口只给聚合到期明细，`expires_at` 为 `9999-12-31` 的哨兵值不视为真实到期时间。
 - Loomy 个人用量没有公开 API，使用 `/api/workspace/*` 下的网页私有接口（`loomy_web_session` Cookie）；接口调整后可能出现 `LOOMY_UPSTREAM_ERROR` / `LOOMY_ERROR` 或部分区块缺失。消耗构成与最近记录基于接口返回的最近 10 个会话与 10 条非会话消耗，并非全量历史；个人积分不含团队积分。登录方式为手机号 + 短信验证码，无头模式无法直接输入，推荐 Cookie 直连。
 - 七牛云个人财务资源包与当月用量没有公开 API，使用 `portal.qiniu.com` 的网页私有接口（资源包列表与当月概览）；接口调整后可能出现 `QINIU_UPSTREAM_ERROR` / `QINIU_ERROR` 或字段缺失。资源包可能存在 `GB`、`万次` 等不同计量单位，看板主卡片只按一个主单位汇总，不会跨单位相加；当月用量与资源包实际状态请以七牛云控制台为准。无头模式只展示微信登录二维码，账号密码 / 短信验证码登录请设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口操作。
-- 当前每个平台只支持单账户 / 单 API Key；WorkBuddy、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS 与七牛云各自使用独立 Playwright Profile。
+- 火山方舟模型开通管理与免费额度没有公开 API，使用 `console.volcengine.com` 的网页私有接口 `ListModelActivations`（需要登录 Cookie 与 `X-Csrf-Token`）；接口调整后可能出现 `ARK_UPSTREAM_*` / `ARK_ERROR` 或字段缺失。卡片汇总的是模型免费推理额度与数据权限资源包，不包含付费后付费账单；各模型额度独立计算，最终以火山方舟控制台为准。自动点击登录弹窗中的抖音图标依赖当前页面类名 `.logo_6519b.Douyin`，若页面改版请设置 `PLAYWRIGHT_HEADLESS=false` 在有头窗口手动点击抖音授权登录。
+- 当前每个平台只支持单账户 / 单 API Key；WorkBuddy、Trae、Qoder CN、豆包工作、Loomy、蚂蚁数科 MaaS、七牛云与火山方舟各自使用独立 Playwright Profile。
 - 成功快照只保存在内存，未持久化历史样本；服务重启后 Playwright 如有登录 Profile 会自动重新采集，扩展模式需要重新同步。
 - 优先快照超过有效期未更新会标记为过期；扩展模式需要再次点击扩展同步，Playwright 模式按 `PLAYWRIGHT_POLL_SECONDS` 自动采集。
 - Playwright 需要运行后端的环境安装 Chrome/Edge（`playwright-core` 不自带浏览器）；首次登录需要扫描二维码，二维码默认 8 分钟过期。
@@ -752,6 +813,9 @@ docs/
 | 七牛云粘贴 Cookie 提示「Set-Cookie 响应头」 | 复制到了 Response Headers。请在 Network 里选中返回 200 的 `portal.qiniu.com` 请求，从 **Request Headers** 复制完整 `Cookie` 再粘贴 |
 | 七牛云提示登录态失效 / `QINIU_AUTH_REQUIRED` | Cookie 已过期或扫码登录失效：看板会清空快照并回到登录/接入页。重新微信扫码登录，或从已登录控制台重新复制 Cookie 粘贴；也可先点击「清除凭据」清理旧会话 |
 | 七牛云卡片提示「当月资源包用量暂不可用」 | `/respack/month-overview` 接口暂时失败，资源包余量与明细仍会显示；稍后点击右上角「刷新额度」重试，并在七牛云财务中心核对当月用量 |
+| 火山方舟登录页未显示抖音授权二维码 | 后端会自动点击「登录」并在「其他登录方式」中点击抖音图标跳转 `open.douyin.com` 授权页；若页面加载慢或改版，点击「刷新登录页」重试，或设置 `PLAYWRIGHT_HEADLESS=false` 在可见窗口手动点击抖音授权登录 |
+| 火山方舟粘贴 Cookie 提示缺少 `csrfToken` 或登录失效 / `ARK_AUTH_REQUIRED` | 请从已登录 `console.volcengine.com` 的 `ListModelActivations` 等接口 Request Headers 复制完整 `Cookie`（必须包含 `csrfToken`），不要复制 Response Headers；若登录态已过期，先重新抖音扫码登录或点「清除凭据」清理旧会话再粘贴 |
+| 火山方舟卡片提示接口错误或额度为 0 | 接口路径为 `/api/top/ark/cn-beijing/2024-01-01/ListModelActivations`，需要有效登录 Cookie 与匹配的 `X-Csrf-Token`；若账号未开通模型或没有免费额度会显示 0 并列出模型开通状态，可点击卡片底部链接到控制台核对 |
 | 手动 Cookie 提示「登录态无效或已失效」 | 确认 Cookie 来自返回 200 的 `get-user-resource-summary` 请求的 **Request Headers**，且包含 `session` / `session_2`；若浏览器页面正常但服务端仍返回 401，请改用 Playwright 或浏览器扩展 |
 | 手动 Cookie 提示「Cookie 中缺少登录会话」 | 复制到了统计/路由 Cookie，请按“手动 Cookie”步骤重新复制完整请求 Cookie |
 

@@ -8,6 +8,8 @@ import { AntDigitalClient } from "./providers/antdigital/client.js";
 import { AntDigitalCookieSource } from "./providers/antdigital/cookie.js";
 import { QiniuClient } from "./providers/qiniu/client.js";
 import { QiniuCookieSource } from "./providers/qiniu/cookie.js";
+import { ArkClient } from "./providers/ark/client.js";
+import { ArkCookieSource } from "./providers/ark/cookie.js";
 import { WorkBuddyClient } from "./providers/workbuddy/client.js";
 import { WorkBuddyCookieSource } from "./providers/workbuddy/cookie.js";
 import { DeepSeekService } from "./services/deepseek-service.js";
@@ -15,6 +17,8 @@ import { AntDigitalService } from "./services/antdigital-service.js";
 import { AntDigitalPlaywrightCollector } from "./services/antdigital-playwright-collector.js";
 import { QiniuPlaywrightCollector } from "./services/qiniu-playwright-collector.js";
 import { QiniuService } from "./services/qiniu-service.js";
+import { ArkPlaywrightCollector } from "./services/ark-playwright-collector.js";
+import { ArkService } from "./services/ark-service.js";
 import { DoubaoWorkPlaywrightCollector } from "./services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "./services/doubao-work-service.js";
 import { LoomyDirectClient } from "./providers/loomy/client.js";
@@ -116,6 +120,29 @@ async function main(): Promise<void> {
     cookieSource: qiniuCookieSource,
   });
 
+  const arkCookieSource = new ArkCookieSource({
+    file: config.arkCookieFile,
+    cookie: config.arkCookieEnv,
+  });
+  const arkClient = new ArkClient();
+  const ark = new ArkService({
+    cookieSource: arkCookieSource,
+    fetcher: arkClient,
+    cacheTtlMs: config.cacheTtlMs,
+    ingestStaleAfterMs,
+  });
+  const arkPlaywright = new ArkPlaywrightCollector({
+    profileDir: config.arkProfileDir,
+    headless: config.playwrightHeadless,
+    channel: config.playwrightChannel,
+    executablePath: config.playwrightExecutablePath,
+    pollIntervalMs: config.playwrightPollMs,
+    loginTimeoutMs: config.playwrightLoginTimeoutMs,
+    arkService: ark,
+    fetcher: arkClient,
+    cookieSource: arkCookieSource,
+  });
+
   const traeService = new TraeService({ ingestStaleAfterMs });
   const traePlaywright = new TraePlaywrightCollector({
     profileDir: config.traeProfileDir,
@@ -194,6 +221,8 @@ async function main(): Promise<void> {
     antdigitalPlaywright,
     qiniuService: qiniu,
     qiniuPlaywright,
+    arkService: ark,
+    arkPlaywright,
     traeService,
     traePlaywright,
     qoderService,
@@ -207,6 +236,7 @@ async function main(): Promise<void> {
     deepseekKeySource,
     antdigitalCookieSource,
     qiniuCookieSource,
+    arkCookieSource,
     qoderCookieSource,
     doubaoWorkCookieSource,
     loomyCookieSource,
@@ -221,6 +251,7 @@ async function main(): Promise<void> {
       qoderPlaywright.close(),
       antdigitalPlaywright.close(),
       qiniuPlaywright.close(),
+      arkPlaywright.close(),
       doubaoWorkPlaywright.close(),
       loomyPlaywright.close(),
     ]).then(
@@ -238,6 +269,7 @@ async function main(): Promise<void> {
   qoderPlaywright.startAutoSync();
   antdigitalPlaywright.startAutoSync();
   qiniuPlaywright.startAutoSync();
+  arkPlaywright.startAutoSync();
   doubaoWorkPlaywright.startAutoSync();
   loomyPlaywright.startAutoSync();
   app.log.info(
@@ -249,6 +281,8 @@ async function main(): Promise<void> {
       antdigitalCookieSource: antdigitalCookieSource.describe(),
       qiniuProfileDir: config.qiniuProfileDir,
       qiniuCookieSource: qiniuCookieSource.describe(),
+      arkProfileDir: config.arkProfileDir,
+      arkCookieSource: arkCookieSource.describe(),
       cacheTtlSeconds: config.cacheTtlMs / 1000,
       playwrightProfileDir: config.workbuddyProfileDir,
       traeProfileDir: config.traeProfileDir,

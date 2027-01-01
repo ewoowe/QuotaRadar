@@ -31,6 +31,9 @@ describe("parseConfig", () => {
     expect(config.qiniuProfileDir).toBe("/workspace/app/.secrets/qiniu-profile");
     expect(config.qiniuCookieFile).toBe("/workspace/app/.secrets/qiniu.cookie");
     expect(config.qiniuCookieEnv).toBeUndefined();
+    expect(config.arkProfileDir).toBe("/workspace/app/.secrets/ark-profile");
+    expect(config.arkCookieFile).toBe("/workspace/app/.secrets/ark.cookie");
+    expect(config.arkCookieEnv).toBeUndefined();
     expect(config.deepseekApiKeyFile).toBe("/workspace/app/.secrets/deepseek.api_key");
     expect(config.deepseekApiKeyEnv).toBeUndefined();
     expect(config.playwrightHeadless).toBe(true);
@@ -64,6 +67,9 @@ describe("parseConfig", () => {
         QINIU_PROFILE_DIR: "profiles/qiniu",
         QINIU_COOKIE_FILE: "secrets/qiniu.cookie",
         QINIU_COOKIE: "session=qiniu-env; qiniu_token=1",
+        ARK_PROFILE_DIR: "profiles/ark",
+        ARK_COOKIE_FILE: "secrets/ark.cookie",
+        ARK_COOKIE: "csrfToken=env-csrf; sessionid=ark-env",
         DEEPSEEK_API_KEY: "sk-env-test",
         DEEPSEEK_API_KEY_FILE: "secrets/ds.key",
       },
@@ -88,6 +94,9 @@ describe("parseConfig", () => {
     expect(config.qiniuProfileDir).toBe("/workspace/app/profiles/qiniu");
     expect(config.qiniuCookieFile).toBe("/workspace/app/secrets/qiniu.cookie");
     expect(config.qiniuCookieEnv).toBe("session=qiniu-env; qiniu_token=1");
+    expect(config.arkProfileDir).toBe("/workspace/app/profiles/ark");
+    expect(config.arkCookieFile).toBe("/workspace/app/secrets/ark.cookie");
+    expect(config.arkCookieEnv).toBe("csrfToken=env-csrf; sessionid=ark-env");
     expect(config.playwrightHeadless).toBe(false);
     expect(config.playwrightChannel).toBe("msedge");
     expect(config.playwrightPollMs).toBe(0);

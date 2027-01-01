@@ -304,6 +304,29 @@
             </span>
             <span class="platform-tab-status" id="platform-status-qiniu" aria-hidden="true"></span>
           </button>
+          <button
+            class="platform-tab"
+            type="button"
+            role="tab"
+            id="tab-ark"
+            aria-selected="false"
+            aria-controls="platform-panel-ark"
+            data-platform-tab="ark"
+            tabindex="-1"
+          >
+            <span class="platform-tab-icon platform-tab-icon--ark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M12 3.2 19 19.4H5L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                <path d="M12 9.4 14.8 16H9.2L12 9.4Z" fill="currentColor" opacity="0.25" />
+                <circle cx="18.4" cy="6.2" r="1.6" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="platform-tab-copy">
+              <strong>火山方舟</strong>
+              <span>免费额度 · 开通</span>
+            </span>
+            <span class="platform-tab-status" id="platform-status-ark" aria-hidden="true"></span>
+          </button>
         </nav>
         <div class="sidebar-tip">
           <span class="sidebar-tip-title">持续同步</span>
@@ -317,7 +340,7 @@
             <p class="eyebrow">MULTI-PLATFORM QUOTA RADAR</p>
             <h1>让每一分额度，<br /><span class="grad">都清清楚楚。</span></h1>
           <p class="hero-copy">
-            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分、蚂蚁数科 MaaS Credits 与七牛云资源包余量，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
+            自动读取 WorkBuddy、Trae、豆包工作点数、Qoder CN Credits、Loomy 积分、蚂蚁数科 MaaS Credits、七牛云资源包余量与火山方舟模型免费额度，以及 DeepSeek 官方账户余额，不用再反复打开各个平台。
           </p>
           </div>
           <div class="hero-actions">
@@ -438,9 +461,20 @@
           <div id="qiniu-panel" class="qiniu-root" aria-live="polite"></div>
         </section>
 
+        <section
+          class="platform-panel"
+          id="platform-panel-ark"
+          data-platform-panel="ark"
+          role="tabpanel"
+          aria-labelledby="tab-ark"
+          hidden
+        >
+          <div id="ark-panel" class="ark-root" aria-live="polite"></div>
+        </section>
+
         <footer class="footer">
           <p>
-            QuotaRadar 是本地额度聚合工具，与腾讯 WorkBuddy、DeepSeek、Trae、豆包、Qoder、讯飞 Loomy、蚂蚁数科与七牛云官方无关。WorkBuddy、Trae、豆包工作、Qoder CN、Loomy、蚂蚁数科 MaaS 与七牛云数据来自你本人已登录的网页会话（蚂蚁数科支持支付宝扫码登录，七牛云支持微信扫码登录），
+            QuotaRadar 是本地额度聚合工具，与腾讯 WorkBuddy、DeepSeek、Trae、豆包、Qoder、讯飞 Loomy、蚂蚁数科、七牛云与火山方舟官方无关。WorkBuddy、Trae、豆包工作、Qoder CN、Loomy、蚂蚁数科 MaaS、七牛云与火山方舟数据来自你本人已登录的网页会话（蚂蚁数科支持支付宝扫码登录，七牛云支持微信扫码登录，火山方舟默认抖音授权登录），
             DeepSeek 数据来自官方余额 API，仅供个人参考，实际额度与余额以官方页面为准。
           </p>
         </footer>

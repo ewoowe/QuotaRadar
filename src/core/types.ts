@@ -370,6 +370,40 @@ export interface QiniuSnapshot {
   sourceNote: string;
 }
 
+export interface ArkModelActivation {
+  id: string;
+  foundationModelName: string;
+  displayName: string;
+  vendorName: string | null;
+  state: string | null;
+  active: boolean;
+  hasFreeUsage: boolean;
+  freeTotal: number | null;
+  freeUsed: number | null;
+  freeReclaimed: number | null;
+  freeRemaining: number | null;
+}
+
+export interface ArkSnapshot {
+  provider: "ark";
+  providerLabel: string;
+  fetchedAt: string;
+  account: {
+    isPaidUser: boolean | null;
+    displayName: string | null;
+  };
+  bucket: QuotaBucket;
+  totalFreeTokens: number;
+  totalFreeUsed: number;
+  totalFreeReclaimed: number;
+  totalFreeRemaining: number;
+  activeModelCount: number;
+  totalModelCount: number;
+  models: ArkModelActivation[];
+  warnings: string[];
+  sourceNote: string;
+}
+
 export type ProviderSnapshot =
   | WorkBuddySnapshot
   | DeepSeekSnapshot
@@ -378,7 +412,8 @@ export type ProviderSnapshot =
   | QoderSnapshot
   | LoomySnapshot
   | AntDigitalSnapshot
-  | QiniuSnapshot;
+  | QiniuSnapshot
+  | ArkSnapshot;
 
 export type ProviderErrorCode =
   | "AUTH_REQUIRED"

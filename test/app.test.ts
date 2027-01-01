@@ -13,6 +13,7 @@ import type {
 import { DeepSeekService } from "../src/services/deepseek-service.js";
 import { AntDigitalService } from "../src/services/antdigital-service.js";
 import { QiniuService } from "../src/services/qiniu-service.js";
+import { ArkService } from "../src/services/ark-service.js";
 import type { DoubaoWorkPlaywrightController } from "../src/services/doubao-work-playwright-collector.js";
 import { DoubaoWorkService } from "../src/services/doubao-work-service.js";
 import { TraeService } from "../src/services/trae-service.js";
@@ -34,6 +35,8 @@ import type { AntDigitalCookieSource } from "../src/providers/antdigital/cookie.
 import type { AntDigitalPlaywrightController } from "../src/services/antdigital-playwright-collector.js";
 import type { QiniuCookieSource } from "../src/providers/qiniu/cookie.js";
 import type { QiniuPlaywrightController } from "../src/services/qiniu-playwright-collector.js";
+import type { ArkCookieSource } from "../src/providers/ark/cookie.js";
+import type { ArkPlaywrightController } from "../src/services/ark-playwright-collector.js";
 import type { QoderCookieSource } from "../src/providers/qoder/cookie.js";
 import type { DoubaoWorkCookieSource } from "../src/providers/doubao-work/cookie.js";
 import type { LoomyCookieSource } from "../src/providers/loomy/cookie.js";
@@ -75,6 +78,11 @@ function createTestApp(
     qiniuService?: QiniuService;
     qiniuPlaywright?: QiniuPlaywrightController;
     qiniuCookieSource?: QiniuCookieSource & {
+      setCredential?(value: string | null): void;
+    };
+    arkService?: ArkService;
+    arkPlaywright?: ArkPlaywrightController;
+    arkCookieSource?: ArkCookieSource & {
       setCredential?(value: string | null): void;
     };
     workbuddyCookieSource?: CookieSource;
@@ -120,6 +128,9 @@ function createTestApp(
     qiniuProfileDir: "/tmp/quota-radar-test-qiniu-profile",
     qiniuCookieFile: "/tmp/quota-radar-test-qiniu.cookie",
     qiniuCookieEnv: undefined,
+    arkProfileDir: "/tmp/quota-radar-test-ark-profile",
+    arkCookieFile: "/tmp/quota-radar-test-ark.cookie",
+    arkCookieEnv: undefined,
     playwrightHeadless: true,
     playwrightChannel: "chrome",
     playwrightExecutablePath: undefined,
@@ -163,6 +174,9 @@ function createTestApp(
     ...(options.qiniuCookieSource
       ? { qiniuCookieSource: options.qiniuCookieSource }
       : {}),
+    ...(options.arkService ? { arkService: options.arkService } : {}),
+    ...(options.arkPlaywright ? { arkPlaywright: options.arkPlaywright } : {}),
+    ...(options.arkCookieSource ? { arkCookieSource: options.arkCookieSource } : {}),
     ...(options.qoderCookieSource ? { qoderCookieSource: options.qoderCookieSource } : {}),
     ...(options.doubaoWorkCookieSource
       ? { doubaoWorkCookieSource: options.doubaoWorkCookieSource }
@@ -2316,6 +2330,120 @@ describe("QuotaRadar HTTP app", () => {
     await rm("/tmp/quota-radar-test-qoder.cookie", { force: true });
     await rm("/tmp/quota-radar-test-loomy.cookie", { force: true });
     await rm("/tmp/quota-radar-test-doubao-work.cookie", { force: true });
+  });
+
+  it("validates and persists Ark cookies and returns to setup when Playwright credentials reset", async () => {
+    const { rm, readFile, access, writeFile } = await import("node:fs/promises");
+    const cookieFile = "/tmp/quota-radar-test-ark.cookie";
+    await rm(cookieFile, { force: true });
+    const raw = {
+      items: [
+        {
+          FoundationModelName: "doubao-seed-2.0",
+          DisplayName: "豆包 Seed 2.0",
+          VendorName: "字节跳动",
+          State: "Available",
+          InferenceFreeUsage: { Total: 1000, Consumed: 400 },
+        },
+      ],
+      totalCount: 1,
+    };
+    const syncEnvelope = {
+      status: "ok" as const,
+      snapshot: { provider: "ark" as const },
+      stale: false,
+      cached: false,
+      checkedAt: "2027-01-01T07:00:00.000Z",
+    };
+    const cookieSource = {
+      getCookie: vi.fn(async () => "csrfToken=csrf-123; sessionid=ok"),
+      describe: () => "test-ark-cookie",
+      setCredential: vi.fn(),
+    };
+    const service = new ArkService({
+      cookieSource: {
+        getCookie: async () => "csrfToken=csrf-123; sessionid=ok",
+        describe: () => "test-ark-cookie",
+      },
+      fetcher: { fetchQuota: vi.fn(async () => raw) },
+      cacheTtlMs: 60_000,
+      now: () => new Date("2027-01-01T07:00:00.000Z"),
+    });
+    const controller = {
+      getStatus: vi.fn(() => ({
+        loggedIn: false,
+        loginState: "idle" as const,
+        loginActive: false,
+        syncing: false,
+        headless: true,
+        pollSeconds: 0,
+        hasScreenshot: false,
+        screenshotVersion: null,
+        message: null,
+        error: null,
+        lastError: null,
+        lastSyncAt: null,
+      })),
+      startLogin: vi.fn(async () => controller.getStatus()),
+      cancelLogin: vi.fn(async () => controller.getStatus()),
+      getScreenshot: vi.fn(() => null),
+      syncNow: vi.fn(async () => syncEnvelope),
+      startAutoSync: vi.fn(),
+      close: vi.fn(async () => undefined),
+      clearCredentials: vi.fn(async () => undefined),
+    };
+    const { app } = createTestApp({
+      arkService: service,
+      arkPlaywright: controller,
+      arkCookieSource: cookieSource,
+    });
+
+    const missingCsrf = await app.inject({
+      method: "POST",
+      url: "/api/ark/cookie",
+      payload: { cookie: "sessionid=only-session" },
+    });
+    expect(missingCsrf.statusCode).toBe(400);
+    expect(missingCsrf.json().error.code).toBe("ARK_COOKIE_INVALID");
+    expect(missingCsrf.json().error.message).toContain("csrfToken");
+    expect(controller.syncNow).not.toHaveBeenCalled();
+
+    const saved = await app.inject({
+      method: "POST",
+      url: "/api/ark/cookie",
+      payload: { cookie: "Cookie: csrfToken=csrf-123; sessionid=ok\n" },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({
+      ok: true,
+      saved: true,
+      quota: { status: "ok", snapshot: { provider: "ark" } },
+    });
+    expect(cookieSource.setCredential).toHaveBeenCalledWith(
+      "csrfToken=csrf-123; sessionid=ok",
+    );
+    expect(controller.clearCredentials).toHaveBeenCalledTimes(1);
+    expect(controller.syncNow).toHaveBeenCalledTimes(1);
+    expect((await readFile(cookieFile, "utf8")).trim()).toBe(
+      "csrfToken=csrf-123; sessionid=ok",
+    );
+
+    const cleared = await app.inject({ method: "DELETE", url: "/api/ark/cookie" });
+    expect(cleared.statusCode).toBe(200);
+    expect(cookieSource.setCredential).toHaveBeenLastCalledWith(null);
+    expect(controller.clearCredentials).toHaveBeenCalledTimes(2);
+    await expect(access(cookieFile)).rejects.toThrow();
+
+    await writeFile(cookieFile, "csrfToken=old; sessionid=old", "utf8");
+    const started = await app.inject({
+      method: "POST",
+      url: "/api/ark/playwright/login/start",
+      payload: { reset: true },
+    });
+    expect(started.statusCode).toBe(200);
+    expect(controller.startLogin).toHaveBeenCalledWith({ reset: true });
+    await expect(access(cookieFile)).rejects.toThrow();
+    await rm(cookieFile, { force: true });
   });
 
 });

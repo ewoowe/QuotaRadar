@@ -137,10 +137,19 @@ const state = {
   qiniuFormError: null,
   qiniuUnavailable: false,
   qiniuStatusRefreshing: false,
+  arkEnvelope: null,
+  arkLoading: false,
+  arkRequestError: null,
+  arkStatus: null,
+  arkAction: null,
+  arkFormError: null,
+  arkUnavailable: false,
+  arkStatusRefreshing: false,
   workbuddyBusy: false,
   deepseekBusy: false,
   antdigitalBusy: false,
   qiniuBusy: false,
+  arkBusy: false,
   traeBusy: false,
   qoderBusy: false,
   doubaoBusy: false,
@@ -158,6 +167,7 @@ const elements = {
   loomyPanel: document.getElementById("loomy-panel"),
   antdigitalPanel: document.getElementById("antdigital-panel"),
   qiniuPanel: document.getElementById("qiniu-panel"),
+  arkPanel: document.getElementById("ark-panel"),
   playwrightPanel: document.getElementById("playwright-panel"),
   themePicker: document.getElementById("theme-picker"),
   themeButton: document.getElementById("theme-picker-button"),
@@ -175,6 +185,7 @@ const elements = {
   tabStatusLoomy: document.getElementById("platform-status-loomy"),
   tabStatusAntdigital: document.getElementById("platform-status-antdigital"),
   tabStatusQiniu: document.getElementById("platform-status-qiniu"),
+  tabStatusArk: document.getElementById("platform-status-ark"),
 };
 
 function escapeHtml(value) {
@@ -767,6 +778,47 @@ function updateQiniuLastChecked() {
   }
 }
 
+function updateArkLastChecked() {
+  if (state.arkBusy || state.arkAction === "login") {
+    elements.lastChecked.textContent = "正在同步火山方舟模型额度…";
+    return;
+  }
+  if (
+    state.arkStatus?.loginActive === true ||
+    state.arkStatus?.loginState === "waiting_login" ||
+    state.arkStatus?.loginState === "starting"
+  ) {
+    elements.lastChecked.textContent = "等待抖音扫码登录火山方舟";
+    return;
+  }
+
+  const envelope = state.arkEnvelope;
+  if (!envelope) {
+    elements.lastChecked.textContent = state.arkRequestError ? "无法连接服务" : "等待首次同步";
+    return;
+  }
+
+  if (state.arkRequestError) {
+    elements.lastChecked.textContent = `刷新失败 · 上次成功 ${formatDateTime(envelope.snapshot?.fetchedAt)}`;
+    return;
+  }
+
+  switch (envelope.status) {
+    case "ok":
+      elements.lastChecked.textContent = `火山方舟网页会话 · ${formatDateTime(envelope.snapshot?.fetchedAt)}`;
+      break;
+    case "not_configured":
+      elements.lastChecked.textContent = "等待登录火山方舟";
+      break;
+    case "auth_required":
+      elements.lastChecked.textContent = `火山方舟登录失效 · ${formatDateTime(envelope.checkedAt)}`;
+      break;
+    default:
+      elements.lastChecked.textContent = `检查失败 · ${formatDateTime(envelope.checkedAt)}`;
+      break;
+  }
+}
+
 function updateTraeLastChecked() {
   if (state.traeBusy || state.traeAction === "sync") {
     elements.lastChecked.textContent = "正在同步 Trae 积分…";
@@ -951,6 +1003,8 @@ function updateLastChecked() {
     updateAntDigitalLastChecked();
   } else if (state.activePlatform === "qiniu") {
     updateQiniuLastChecked();
+  } else if (state.activePlatform === "ark") {
+    updateArkLastChecked();
   } else {
     updateWorkBuddyLastChecked();
   }
@@ -1085,7 +1139,8 @@ function normalizePlatform(value) {
     value === "doubao-work" ||
     value === "loomy" ||
     value === "antdigital" ||
-    value === "qiniu"
+    value === "qiniu" ||
+    value === "ark"
   ) {
     return value;
   }
@@ -1395,6 +1450,41 @@ function updatePlatformTabStatus() {
     }
   }
   setSingleStatusClass(elements.tabStatusQiniu, qiniuTarget);
+
+  const arkStatus = state.arkStatus;
+  const arkLoginActive =
+    arkStatus?.loginActive === true ||
+    arkStatus?.loginState === "starting" ||
+    arkStatus?.loginState === "waiting_login";
+  let arkTarget = "";
+  if (
+    state.arkBusy ||
+    state.arkAction === "sync" ||
+    state.arkAction === "login" ||
+    arkLoginActive
+  ) {
+    arkTarget = "is-syncing";
+  } else if (state.arkRequestError) {
+    arkTarget = "is-error";
+  } else if (state.arkEnvelope) {
+    if (state.arkEnvelope.status === "ok" && !state.arkEnvelope.stale) {
+      const statusExpired =
+        arkStatus &&
+        arkStatus.loggedIn !== true &&
+        (arkStatus.loginState === "expired" ||
+          Boolean(arkStatus.error) ||
+          Boolean(arkStatus.lastError));
+      arkTarget = statusExpired ? "is-warn" : "is-ok";
+    } else if (
+      state.arkEnvelope.status === "ok" ||
+      state.arkEnvelope.status === "not_configured"
+    ) {
+      arkTarget = "is-warn";
+    } else {
+      arkTarget = "is-error";
+    }
+  }
+  setSingleStatusClass(elements.tabStatusArk, arkTarget);
 }
 
 function applyPlatformUi() {
@@ -1443,7 +1533,9 @@ function updateHeaderLoadingUi() {
               ? state.antdigitalBusy || Boolean(state.antdigitalAction)
               : state.activePlatform === "qiniu"
                 ? state.qiniuBusy || Boolean(state.qiniuAction)
-                : state.workbuddyBusy || Boolean(state.workbuddyAction);
+                : state.activePlatform === "ark"
+                  ? state.arkBusy || Boolean(state.arkAction)
+                  : state.workbuddyBusy || Boolean(state.workbuddyAction);
   elements.refreshButton.disabled = busy;
   elements.refreshButton.classList.toggle("is-loading", busy);
   elements.refreshLabel.textContent = busy ? "同步中…" : "刷新额度";
@@ -4007,6 +4099,975 @@ async function runQiniuSync() {
 }
 
 
+const ARK_USAGE_URL =
+  "https://console.volcengine.com/ark/region:cn-beijing/openManagement?LLM=%7B%7D&advancedActiveKey=model";
+const ARK_STATE_LABELS = {
+  Available: "已开通",
+  Unavailable: "未开通",
+  Activated: "已开通",
+  Enabled: "已开通",
+};
+
+function renderArkSetupPanel(message, tone = "setup") {
+  const isAuth = tone === "auth";
+  const icon = isAuth ? ICONS.shield : ICONS.key;
+  const iconClass = isAuth
+    ? "state-icon state-icon--warm"
+    : "state-icon ark-state-icon";
+  const title = isAuth ? "火山方舟登录需要更新" : "接入火山方舟（模型开通管理与免费额度）";
+  const description = isAuth
+    ? `${escapeHtml(message || "火山方舟登录态无效或已过期。")} 请重新使用抖音扫码登录，或复制新的 Cookie 请求头粘贴到下方。`
+    : `${escapeHtml(message || "尚未登录火山方舟。")} 火山方舟控制台模型开通管理页面没有公开的额度 API，QuotaRadar 默认使用抖音授权扫码登录（后端 Playwright 持久化会话）或粘贴网页 Cookie 直连读取模型开通状态与免费推理额度。`;
+
+  return `<section class="panel state-panel ark-setup-panel" aria-label="配置火山方舟登录">
+    <div class="state-head">
+      <span class="${iconClass}" aria-hidden="true">${icon}</span>
+      <div>
+        <h2 class="state-title">${title}</h2>
+        <p class="state-desc">${description}</p>
+      </div>
+    </div>
+    <ol class="steps">
+      <li class="step">
+        <span class="step-index">1</span>
+        <div class="step-body"><p>点击下方「启动火山方舟扫码登录」，后台会打开 <a class="code-inline ds-inline-link" href="${ARK_USAGE_URL}" target="_blank" rel="noopener noreferrer">console.volcengine.com/ark/.../openManagement</a> 的模型开通管理页面。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">2</span>
+        <div class="step-body"><p>后端会自动打开登录弹窗并选择<strong>抖音授权登录</strong>（其他登录方式中的抖音图标），看板展示抖音授权二维码；请使用抖音 App 扫描二维码并在手机上确认授权。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">3</span>
+        <div class="step-body"><p>授权成功后页面会自动回调火山引擎控制台，自动采集模型开通状态与免费推理 / 数据权限资源包额度，并按间隔自动更新；登录态保存在本机 <span class="code-inline">.secrets/ark-profile</span> 与 <span class="code-inline">.secrets/ark-playwright-cookies.json</span>，之后也可以点击「立即采集」。</p></div>
+      </li>
+      <li class="step">
+        <span class="step-index">4</span>
+        <div class="step-body"><p>备用 Cookie 直连：在自己的浏览器登录火山方舟控制台后，打开开发者工具 <strong>Network</strong>，从任一发往 <span class="code-inline">console.volcengine.com</span> 的接口请求（如 <span class="code-inline">ListModelActivations</span>）的 Request Headers 复制完整 <strong>Cookie</strong>（需包含 <span class="code-inline">csrfToken</span>），粘贴到下方输入框点击「保存并采集」。Cookie 无效或过期时会返回本页，点击「清除凭据」可删除本机 Cookie 与浏览器会话后重新登录或粘贴。</p></div>
+      </li>
+    </ol>
+    ${buildCookieForm(
+      "ark",
+      "粘贴 console.volcengine.com 请求头里的完整 Cookie（需包含 csrfToken，可带 Cookie: 前缀或每行一对 key=value）",
+      "保存后后端会先清理旧 Playwright 会话，再写入 .secrets/ark.cookie（权限 600）并立即调用 ListModelActivations 接口采集一次；Cookie 缺少 csrfToken 或已失效时会回到本页。若设置了环境变量 ARK_COOKIE，在页面保存或清除后以页面操作为准（服务重启后恢复环境变量优先）。",
+      state.arkFormError,
+    )}
+    <p class="state-note">${ICONS.info}<span>登录态只保存在本机 <span class="code-inline">.secrets/ark-profile</span>、<span class="code-inline">.secrets/ark-playwright-cookies.json</span> 或 <span class="code-inline">.secrets/ark.cookie</span>，不会上传 Cookie。火山方舟额度接口属于网页私有接口，非官方公开 API，请仅在本机个人账户使用；模型开通与额度以 <a class="ds-inline-link" href="${ARK_USAGE_URL}" target="_blank" rel="noopener noreferrer">火山方舟控制台开通管理页面</a> 为准。</span></p>
+    <div class="state-actions">
+      <button class="btn btn-primary btn-sm" type="button" data-action="ark-login"${state.arkAction ? " disabled" : ""}>${ICONS.refresh}<span>${isAuth ? "重新扫码登录" : "启动火山方舟扫码登录"}</span></button>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="ark-refresh"${state.arkAction ? " disabled" : ""}>${ICONS.refresh}<span>重新检测</span></button>
+    </div>
+  </section>`;
+}
+
+function buildArkWaitingBody(status) {
+  const starting =
+    state.arkAction === "login" || status.loginState === "starting";
+  const hasShot =
+    status.hasScreenshot === true &&
+    status.screenshotVersion !== null &&
+    status.screenshotVersion !== undefined;
+
+  if (starting && !hasShot) {
+    return `<div class="pw-loading-block">
+      <span class="pw-spinner pw-spinner--lg" aria-hidden="true"></span>
+      <div>
+        <strong>正在启动浏览器并切换到火山方舟抖音授权登录…</strong>
+        <p>首次加载控制台并打开抖音授权二维码可能需要十几秒，请稍候。</p>
+      </div>
+    </div>`;
+  }
+
+  const disabledAttr = state.arkAction ? " disabled" : "";
+  const message =
+    status.message || "请在抖音授权页使用抖音 App 扫描二维码完成登录。";
+  const shotBlock = hasShot
+    ? `<div class="pw-qr-card">
+        <img class="pw-qr-image ark-qr-image" src="/api/ark/playwright/login/screenshot?v=${encodeURIComponent(String(status.screenshotVersion))}" alt="火山方舟抖音授权登录二维码" width="270" height="270" />
+        <span class="pw-qr-caption">${status.headless ? "抖音授权登录二维码" : "登录页截图 · 有头模式请直接在浏览器窗口操作"}</span>
+      </div>`
+    : "";
+
+  return `<div class="pw-qr-layout${hasShot ? "" : " pw-qr-layout--empty"}">
+    ${shotBlock}
+    <div class="pw-qr-info">
+      <h3 class="pw-subtitle">${starting ? "正在准备抖音授权二维码…" : "使用抖音授权登录火山方舟"}</h3>
+      <p class="pw-text">${escapeHtml(message)}</p>
+      <ul class="pw-tips">
+        <li>打开抖音 App 扫描二维码，并在手机上确认授权火山引擎登录；登录成功后会自动跳回火山方舟控制台</li>
+        <li>默认自动点击登录弹窗中的抖音授权图标；如页面加载慢或改版导致未显示二维码，请点击「刷新登录页」重试，或设置 <span class="code-inline">PLAYWRIGHT_HEADLESS=false</span> 在有头窗口手动操作</li>
+        <li>登录成功后会自动采集模型开通状态与免费推理额度并刷新看板；登录态与 csrfToken 会话 Cookie 会保存在本机</li>
+      </ul>
+      <div class="pw-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-action="ark-refresh-qr"${disabledAttr}>刷新登录页</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="ark-cancel-login"${disabledAttr}>取消登录</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function buildArkActionPanel(status) {
+  if (!status) {
+    return "";
+  }
+  const loggedIn = status.loggedIn === true;
+
+  if (!loggedIn) {
+    const hasError =
+      status.error ||
+      status.lastError ||
+      status.loginState === "error" ||
+      status.loginState === "expired";
+    if (!hasError) {
+      return "";
+    }
+    const errorText =
+      status.error || status.lastError || "火山方舟登录态已失效，请重新登录。";
+    return `<section class="panel pw-panel trae-pw-panel trae-action-panel" aria-label="火山方舟登录状态">
+      <div class="pw-head">
+        <div class="pw-id">
+          <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+          <div>
+            <div class="pw-title-row"><h2 class="pw-title">火山方舟浏览器采集</h2>${pwBadge("warn", "需要登录")}</div>
+            <p class="pw-desc">登录态已失效或需要更新，重新使用抖音扫码登录或粘贴新的 Cookie 后会自动采集最新模型额度。</p>
+          </div>
+        </div>
+      </div>
+      <div class="pw-state-layout">
+        <div class="pw-state-info">
+          <p class="pw-state-title">等待重新登录</p>
+          <p class="pw-error">${escapeHtml(errorText)}</p>
+        </div>
+        <div class="pw-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-action="ark-login"${state.arkAction ? " disabled" : ""}>重新扫码登录</button>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  const pollSeconds = Number.isFinite(status.pollSeconds) ? status.pollSeconds : 0;
+  const pollLabel = pollSeconds > 0 ? `每 ${pollSeconds} 秒自动采集` : "自动采集已关闭";
+  const busy =
+    state.arkAction !== null || status.syncing === true || state.arkLoading;
+  const errorText = status.lastError || status.error || "";
+  const lastSyncText = status.lastSyncAt
+    ? `上次采集：${formatDateTime(status.lastSyncAt)}`
+    : "尚未记录采集时间";
+
+  return `<section class="panel pw-panel trae-pw-panel trae-action-panel" aria-label="火山方舟浏览器采集状态">
+    <div class="pw-head">
+      <div class="pw-id">
+        <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+        <div>
+          <div class="pw-title-row">
+            <h2 class="pw-title">火山方舟浏览器采集</h2>
+            ${pwBadge(status.lastError ? "warn" : "ok", status.lastError ? "已登录 · 采集异常" : busy ? "正在采集" : "已登录")}
+          </div>
+          <p class="pw-desc">登录态保存在本机 <span class="code-inline">.secrets/ark-profile</span>（${status.headless ? "无头模式" : "有头模式"}）、<span class="code-inline">.secrets/ark-playwright-cookies.json</span> 或 <span class="code-inline">.secrets/ark.cookie</span>，不会上传 Cookie。</p>
+        </div>
+      </div>
+      <span class="pw-poll">${escapeHtml(pollLabel)} · ${status.headless ? "无头模式" : "有头模式"}</span>
+    </div>
+    <div class="pw-state-layout">
+      <div class="pw-state-info">
+        <p class="pw-state-title">已登录火山方舟</p>
+        <p class="pw-text">${escapeHtml(lastSyncText)} · ${
+          pollSeconds > 0
+            ? `后台每 ${pollSeconds} 秒自动采集一次`
+            : "自动采集已关闭，可点击「立即采集」手动获取"
+        }。</p>
+        ${errorText ? `<p class="pw-error">${escapeHtml(errorText)}</p>` : ""}
+      </div>
+      <div class="pw-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-action="ark-sync"${busy ? " disabled" : ""}>${ICONS.refresh}<span>${busy ? "采集中…" : "立即采集"}</span></button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="ark-relogin"${state.arkAction ? " disabled" : ""}>重新登录</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="ark-clear-cookie"${state.arkAction ? " disabled" : ""}>清除凭据</button>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderArkErrorPanel(message) {
+  return `<section class="panel state-panel ark-setup-panel" aria-label="火山方舟模型额度查询失败">
+    <div class="state-head">
+      <span class="state-icon state-icon--danger" aria-hidden="true">${ICONS.alert}</span>
+      <div>
+        <h2 class="state-title">暂时无法获取火山方舟模型额度</h2>
+        <p class="state-desc">${escapeHtml(message || "请稍后重试。")}</p>
+      </div>
+    </div>
+    <div class="state-actions">
+      <button class="btn btn-primary btn-sm" type="button" data-action="ark-refresh"${state.arkAction ? " disabled" : ""}>${ICONS.refresh}<span>重新检测</span></button>
+    </div>
+  </section>`;
+}
+
+function renderArkModelRow(model) {
+  const stateKey = typeof model.state === "string" ? model.state : "";
+  const stateLabel = model.active
+    ? "已开通"
+    : ARK_STATE_LABELS[stateKey] || stateKey || "未开通";
+  const statusTone = model.active ? "active" : "muted";
+  const total = numberOrNull(model.freeTotal);
+  const used = numberOrNull(model.freeUsed);
+  const remaining = numberOrNull(model.freeRemaining);
+  const reclaimed = numberOrNull(model.freeReclaimed);
+  const percent =
+    total !== null && total > 0 && used !== null
+      ? Math.min(100, Math.max(0, (used / total) * 100))
+      : null;
+
+  const metaParts = [];
+  if (typeof model.foundationModelName === "string" && model.foundationModelName.trim()) {
+    metaParts.push(model.foundationModelName.trim());
+  }
+  if (typeof model.vendorName === "string" && model.vendorName.trim()) {
+    metaParts.push(model.vendorName.trim());
+  }
+  const metaText = metaParts.length > 0 ? metaParts.join(" · ") : "未返回模型 ID 与厂商";
+
+  let usageText = "无免费推理额度";
+  let meterHtml = "";
+  if (total !== null) {
+    const usedText = formatNumber(used);
+    const reclaimedPart =
+      reclaimed !== null && reclaimed > 0 ? ` · 已过期 ${formatNumber(reclaimed)}` : "";
+    usageText = `已用 ${usedText} / 总额 ${formatNumber(total)}${reclaimedPart} tokens`;
+    if (percent !== null) {
+      meterHtml = `<div class="ark-model-meter" aria-hidden="true"><span style="width:${percent.toFixed(2)}%"></span></div>`;
+    }
+  }
+
+  return `<div class="trae-pack-row ark-model-row">
+    <div class="trae-pack-info">
+      <div class="ark-model-title">
+        <span class="trae-pack-name">${escapeHtml(model.displayName || model.foundationModelName || "未命名模型")}</span>
+        <span class="ark-status ark-status--${statusTone}">${escapeHtml(stateLabel)}</span>
+      </div>
+      <span class="trae-pack-meta">${escapeHtml(metaText)}</span>
+      ${meterHtml}
+      <span class="trae-pack-meta">${escapeHtml(usageText)}</span>
+    </div>
+    <div class="trae-pack-amount">
+      <strong>${escapeHtml(total !== null ? formatNumber(remaining) : "—")}</strong>
+      <span>${total !== null ? "剩余 tokens" : "无免费额度"}</span>
+    </div>
+  </div>`;
+}
+
+function renderArkCard(snapshot, stale) {
+  const bucket = snapshot.bucket ?? {};
+  const total = numberOrNull(snapshot.totalFreeTokens) ?? numberOrNull(bucket.limit) ?? 0;
+  const remaining =
+    numberOrNull(snapshot.totalFreeRemaining) ?? numberOrNull(bucket.remaining) ?? 0;
+  const used = numberOrNull(snapshot.totalFreeUsed) ?? numberOrNull(bucket.used) ?? 0;
+  const reclaimed = numberOrNull(snapshot.totalFreeReclaimed) ?? 0;
+  const percent = computePercent(used, total);
+  const isLow = percent !== null && percent >= 85;
+  const models = Array.isArray(snapshot.models) ? snapshot.models : [];
+  const activeCount = numberOrNull(snapshot.activeModelCount) ?? 0;
+  const totalModelCount = numberOrNull(snapshot.totalModelCount) ?? models.length;
+  const accountName =
+    typeof snapshot.account?.displayName === "string" &&
+    snapshot.account.displayName.trim() !== ""
+      ? snapshot.account.displayName.trim()
+      : "火山引擎账号";
+  const confidenceLabel = CONFIDENCE_LABELS[bucket.confidence] ?? "接口原值";
+
+  const badges = [
+    `<span class="badge badge--blue">${escapeHtml(SOURCE_LABELS[bucket.source] ?? "网页会话")}</span>`,
+    `<span class="badge ${bucket.confidence === "exact" ? "badge--violet" : "badge--neutral"}">${escapeHtml(confidenceLabel)}</span>`,
+  ];
+  if (stale) {
+    badges.push('<span class="badge badge--stale">上次成功数据</span>');
+  }
+
+  let meterHtml = "";
+  if (percent !== null && total > 0) {
+    meterHtml = `<div class="meter" role="progressbar" aria-label="火山方舟免费推理额度使用进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${escapeHtml(percentText(percent))}"><span class="meter-fill${isLow ? " is-low" : ""}" style="width:${percent.toFixed(2)}%"></span></div>
+      <div class="meter-legend"><span>已消耗 ${escapeHtml(formatNumber(used))} tokens</span><span>免费总额度 ${escapeHtml(formatNumber(total))} tokens · 已用 ${escapeHtml(percentText(percent))}%</span></div>`;
+  }
+
+  const splitHtml = `<div class="ark-split">
+    <div><span>免费总额度</span><strong>${escapeHtml(formatNumber(total))}</strong></div>
+    <div><span>已消耗</span><strong>${escapeHtml(formatNumber(used))}</strong></div>
+    <div><span>已过期回收</span><strong>${escapeHtml(formatNumber(reclaimed))}</strong></div>
+  </div>`;
+
+  const balanceFootnote =
+    total > 0
+      ? "可用免费额度为各模型免费推理额度与数据权限资源包（扣除已消耗与过期回收）之和；各模型额度独立计算，以控制台为准。"
+      : "火山方舟暂未返回可用的免费推理额度，仍可在下方查看模型开通状态，或前往控制台确认。";
+
+  const insightHtml = `<p class="insight-label">已开通模型</p>
+    <div class="expiry-amount"><strong>${escapeHtml(formatNumber(activeCount))} 个</strong></div>
+    <p class="expiry-reason">共返回 ${escapeHtml(formatNumber(totalModelCount))} 个模型，汇总免费推理与数据权限资源包</p>
+    <div class="countdown">${ICONS.calendar}<span>模型开通管理 · 免费推理额度</span></div>`;
+
+  const visibleModels = models
+    .filter(
+      (model) =>
+        model.active === true ||
+        model.freeTotal !== null ||
+        model.freeRemaining !== null ||
+        (numberOrNull(model.freeUsed) ?? 0) > 0,
+    )
+    .sort((left, right) => {
+      const activeDiff = Number(Boolean(right.active)) - Number(Boolean(left.active));
+      if (activeDiff !== 0) {
+        return activeDiff;
+      }
+      return Number(right.freeTotal !== null) - Number(left.freeTotal !== null);
+    });
+  const listModels = visibleModels.length > 0 ? visibleModels : models;
+
+  const packListHtml =
+    listModels.length > 0
+      ? `<div class="trae-pack-list ark-model-list">${listModels.map(renderArkModelRow).join("")}</div>`
+      : `<p class="trae-pack-meta">当前账号没有返回可展示的模型开通记录。</p>`;
+
+  const warnings = Array.isArray(snapshot.warnings) ? snapshot.warnings : [];
+  const warningsHtml = warnings.length
+    ? `<div class="banners" style="margin-top: 14px">${warnings
+        .map((warning) => renderBanner("warning", "数据提示", warning))
+        .join("")}</div>`
+    : "";
+
+  return `<section class="panel quota-card trae-card ark-card${stale ? " is-stale" : ""}" aria-label="火山方舟模型免费额度与开通状态">
+    <div class="platform-head">
+      <div class="platform-id">
+        <span class="platform-logo ark-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 19 19.4H5L12 3.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.4 14.8 16H9.2L12 9.4Z" fill="currentColor" opacity="0.25"/><circle cx="18.4" cy="6.2" r="1.6" fill="currentColor"/></svg>
+        </span>
+        <div>
+          <div class="platform-title-row">
+            <h2 class="platform-title">火山方舟</h2>
+            <span class="platform-tag">Ark</span>
+            <span class="platform-tag tag-ark">${escapeHtml(accountName)}</span>
+          </div>
+          <p class="platform-sub">模型开通管理 · 免费推理额度与模型状态</p>
+        </div>
+      </div>
+      <div class="platform-status">
+        <span class="status-dot${stale ? " is-stale" : ""}" aria-hidden="true"></span>
+        <span>${stale ? "上次同步" : "已同步"}</span>
+        <span aria-hidden="true">·</span>
+        <span>${escapeHtml(formatDateTime(snapshot.fetchedAt))}</span>
+      </div>
+    </div>
+
+    <div class="metric-grid">
+      <div class="balance-card">
+        <div class="metric-label-row">
+          <p class="metric-label">可用免费推理额度</p>
+          <div class="badge-row">${badges.join("")}</div>
+        </div>
+        <div class="balance-line">
+          <span class="balance-value${isLow ? " is-low" : ""}">${escapeHtml(formatNumber(remaining))}</span>
+          <span class="balance-unit">tokens</span>
+        </div>
+        ${meterHtml}
+        ${splitHtml}
+        <p class="balance-footnote">${escapeHtml(balanceFootnote)}</p>
+      </div>
+      <aside class="insight-card" aria-label="火山方舟模型开通与额度">
+        ${insightHtml}
+      </aside>
+    </div>
+
+    <section class="breakdown" aria-label="火山方舟模型免费额度与开通状态明细">
+      <div class="section-head">
+        <div>
+          <h3 class="section-title">模型免费额度与开通状态</h3>
+          <p class="section-sub">按已开通、带免费额度优先展示；列出每个模型的免费推理 / 数据权限资源包总量、已用、剩余与开通状态。</p>
+        </div>
+        <span class="chip">${escapeHtml(String(listModels.length))} 个模型</span>
+      </div>
+      ${packListHtml}
+    </section>
+    ${warningsHtml}
+
+    <p class="source-note">${escapeHtml(snapshot.sourceNote || "")}。<a class="ds-usage-link" href="${ARK_USAGE_URL}" target="_blank" rel="noopener noreferrer">在火山方舟控制台查看模型开通与额度 ↗</a></p>
+  </section>`;
+}
+
+function renderArk() {
+  const root = elements.arkPanel;
+  updatePlatformTabStatus();
+  if (!root) {
+    return;
+  }
+
+  const envelope = state.arkEnvelope;
+  const status = state.arkStatus;
+  const banners = [];
+
+  const loginWaiting = Boolean(
+    status &&
+      (status.loginActive === true ||
+        status.loginState === "starting" ||
+        status.loginState === "waiting_login"),
+  );
+  if (loginWaiting) {
+    setHtmlIfChanged(
+      root,
+      `<section class="panel pw-panel ark-pw-panel" aria-label="火山方舟授权登录">
+        <div class="pw-head">
+          <div class="pw-id">
+            <span class="pw-icon" aria-hidden="true">${ICONS.monitor}</span>
+            <div>
+              <div class="pw-title-row">
+                <h2 class="pw-title">火山方舟抖音授权登录</h2>
+                ${pwBadge("info", status.loginState === "starting" ? "正在启动" : "等待扫码")}
+              </div>
+              <p class="pw-desc">正在使用后端 Playwright 加载 <span class="code-inline">console.volcengine.com/ark/.../openManagement</span>，并自动选择抖音授权登录；登录态只会保存在本机 <span class="code-inline">.secrets/ark-profile</span>。</p>
+            </div>
+          </div>
+          <span class="pw-poll">${status.headless ? "无头模式" : "有头模式"}</span>
+        </div>
+        ${buildArkWaitingBody(status)}
+      </section>`,
+    );
+    return;
+  }
+
+  const actionPanelHtml = () => buildArkActionPanel(status);
+  const credentialBarHtml = renderCredentialActions(
+    "ark-clear-cookie",
+    "已保存本机火山方舟凭据（Cookie 或浏览器会话）。清除后会删除 Cookie 文件、浏览器 Profile、会话 Cookie 文件与缓存并返回登录/接入页。",
+    Boolean(state.arkAction),
+  );
+
+  if (!envelope) {
+    if (state.arkRequestError) {
+      banners.push(
+        renderBanner("danger", "无法连接 QuotaRadar 服务", state.arkRequestError),
+      );
+      setHtmlIfChanged(
+        root,
+        `<div class="banners">${banners.join("")}</div>${renderArkErrorPanel(state.arkRequestError)}${actionPanelHtml() || credentialBarHtml}`,
+      );
+    } else {
+      setHtmlIfChanged(
+        root,
+        `<section class="panel loading-panel" aria-label="正在加载火山方舟模型额度">
+        <div class="skeleton skeleton-title"></div>
+        <div class="skeleton skeleton-row" style="height: 120px"></div>
+      </section>`,
+      );
+    }
+    return;
+  }
+
+  const errorMessage = envelope.error?.message ?? "";
+  const snapshot =
+    envelope.snapshot && envelope.snapshot.provider === "ark"
+      ? envelope.snapshot
+      : null;
+
+  if (state.arkRequestError) {
+    banners.push(
+      renderBanner(
+        "danger",
+        "火山方舟刷新失败",
+        snapshot
+          ? `${state.arkRequestError} 下面展示的是上次成功同步的数据。`
+          : state.arkRequestError,
+      ),
+    );
+  }
+
+  let bodyHtml = "";
+  if (envelope.status === "ok" && snapshot) {
+    const stale = Boolean(envelope.stale);
+    const statusInvalid =
+      status &&
+      status.loggedIn !== true &&
+      (status.loginState === "expired" ||
+        Boolean(status.error) ||
+        Boolean(status.lastError));
+    if (stale) {
+      banners.push(
+        renderBanner(
+          "warning",
+          "火山方舟模型额度数据已过期",
+          `请点击右上角「刷新额度」重新查询模型开通接口；下面展示的是 ${formatDateTime(snapshot.fetchedAt)} 的数据。`,
+        ),
+      );
+    }
+    if (statusInvalid) {
+      banners.push(
+        renderBanner(
+          "warning",
+          "火山方舟登录态需要更新",
+          `${status.error || status.lastError || "登录态已失效或过期。"} 请重新扫码登录，或粘贴新的 Cookie。`,
+        ),
+      );
+    }
+    bodyHtml =
+      renderArkCard(snapshot, stale) +
+      (statusInvalid
+        ? renderArkSetupPanel(
+            status.error || status.lastError || "登录态已失效或过期。",
+            "auth",
+          ) + actionPanelHtml()
+        : actionPanelHtml() || credentialBarHtml);
+  } else if (envelope.status === "not_configured") {
+    if (status && status.loggedIn === true) {
+      bodyHtml = `<section class="panel state-panel ark-setup-panel" aria-label="火山方舟已登录">
+        <div class="state-head">
+          <span class="state-icon ark-state-icon" aria-hidden="true">${ICONS.monitor}</span>
+          <div>
+            <h2 class="state-title">已登录火山方舟</h2>
+            <p class="state-desc">${escapeHtml(errorMessage || "浏览器会话已登录，正在等待首次采集。")} 点击「立即采集」获取最新模型开通状态与免费推理额度。</p>
+          </div>
+        </div>
+      </section>${actionPanelHtml()}`;
+    } else {
+      const collectorAuth =
+        status &&
+        status.loggedIn !== true &&
+        (status.loginState === "expired" ||
+          status.loginState === "error" ||
+          Boolean(status.error) ||
+          Boolean(status.lastError));
+      bodyHtml =
+        renderArkSetupPanel(
+          collectorAuth
+            ? status.error || status.lastError || errorMessage
+            : errorMessage,
+          collectorAuth ? "auth" : "setup",
+        ) + actionPanelHtml();
+    }
+  } else if (envelope.status === "auth_required") {
+    bodyHtml = renderArkSetupPanel(errorMessage, "auth") + actionPanelHtml();
+  } else if (envelope.status === "error" && snapshot) {
+    banners.push(
+      renderBanner(
+        "warning",
+        "火山方舟模型额度刷新失败，正在显示上次成功数据",
+        `${errorMessage || "请稍后重试。"} 数据时间为 ${formatDateTime(snapshot.fetchedAt)}。`,
+      ),
+    );
+    bodyHtml =
+      renderArkCard(snapshot, true) + (actionPanelHtml() || credentialBarHtml);
+  } else {
+    const collectorAuth =
+      status &&
+      status.loggedIn !== true &&
+      (status.loginState === "expired" ||
+        Boolean(status.error) ||
+        Boolean(status.lastError));
+    if (collectorAuth) {
+      bodyHtml =
+        renderArkSetupPanel(
+          errorMessage || status.error || status.lastError || "登录态已失效。",
+          "auth",
+        ) + actionPanelHtml();
+    } else {
+      if (!state.arkRequestError) {
+        banners.push(
+          renderBanner(
+            "danger",
+            "火山方舟查询失败",
+            errorMessage || "请稍后重试。",
+          ),
+        );
+      }
+      bodyHtml =
+        renderArkErrorPanel(
+          errorMessage || state.arkRequestError || "请稍后重试。",
+        ) + (actionPanelHtml() || credentialBarHtml);
+    }
+  }
+
+  setHtmlIfChanged(
+    root,
+    `${
+      banners.length > 0 ? `<div class="banners">${banners.join("")}</div>` : ""
+    }${bodyHtml}`,
+  );
+}
+
+async function loadArk(force = false, mode = "auto") {
+  if (state.arkLoading) {
+    return;
+  }
+
+  const useSync =
+    mode === "sync" || (force && state.arkStatus?.loggedIn === true);
+  const showBusy = useSync || force || !state.arkEnvelope;
+  state.arkLoading = true;
+  state.arkBusy = showBusy;
+  updateHeaderLoadingUi();
+  updatePlatformTabStatus();
+  if (showBusy && state.activePlatform === "ark") {
+    elements.lastChecked.textContent = "正在同步火山方舟模型额度…";
+  }
+
+  try {
+    const response = await fetch(
+      useSync ? "/api/ark/playwright/sync" : force ? "/api/ark/refresh" : "/api/ark/quota",
+      {
+        method: useSync || force ? "POST" : "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      },
+    );
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok || !payload || typeof payload.status !== "string") {
+      const message =
+        payload?.error && typeof payload.error.message === "string"
+          ? payload.error.message
+          : `火山方舟接口响应异常（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+
+    state.arkEnvelope = payload;
+    state.arkRequestError = null;
+  } catch (error) {
+    const isNetworkError =
+      error instanceof TypeError ||
+      (error instanceof Error &&
+        /Failed to fetch|NetworkError|Load failed|fetch resource/i.test(error.message));
+    state.arkRequestError = isNetworkError
+      ? "无法连接 QuotaRadar 本地服务，请确认服务已启动。"
+      : error instanceof Error
+        ? error.message
+        : "火山方舟模型额度查询失败";
+  } finally {
+    state.arkLoading = false;
+    state.arkBusy = false;
+    updateHeaderLoadingUi();
+    renderArk();
+    updateLastChecked();
+    if (useSync) {
+      void refreshArkStatus();
+    }
+  }
+}
+
+async function saveArkCookie() {
+  if (state.arkAction || state.arkLoading) {
+    return;
+  }
+  const input = document.getElementById("ark-cookie-input");
+  const raw = input instanceof HTMLTextAreaElement ? input.value : "";
+  if (!raw.trim()) {
+    state.arkFormError = "请先粘贴火山方舟控制台的完整 Cookie 请求头。";
+    renderArk();
+    return;
+  }
+  state.arkAction = "save";
+  state.arkFormError = null;
+  updateHeaderLoadingUi();
+  renderArk();
+  try {
+    const response = await fetch("/api/ark/cookie", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ cookie: raw }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || payload.ok !== true) {
+      const message =
+        payload?.error?.message || `保存火山方舟 Cookie 失败（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+    state.arkRequestError = null;
+    state.arkFormError = null;
+    if (payload.quota && typeof payload.quota.status === "string") {
+      state.arkEnvelope = payload.quota;
+    }
+  } catch (error) {
+    state.arkFormError =
+      error instanceof Error ? error.message : "保存火山方舟 Cookie 失败。";
+  } finally {
+    state.arkAction = null;
+    updateHeaderLoadingUi();
+    renderArk();
+    updateLastChecked();
+    void refreshArkStatus();
+  }
+}
+
+async function clearArkCookie() {
+  if (state.arkAction || state.arkLoading) {
+    return;
+  }
+  if (
+    !window.confirm(
+      "确定清除本机保存的火山方舟凭据吗？清除后会删除 Cookie 文件、浏览器 Profile、会话 Cookie 文件与缓存并返回登录/接入页，需要重新登录或粘贴 Cookie。",
+    )
+  ) {
+    return;
+  }
+  state.arkAction = "clear";
+  state.arkFormError = null;
+  updateHeaderLoadingUi();
+  renderArk();
+  try {
+    const response = await fetch("/api/ark/cookie", {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || (payload && payload.ok === false)) {
+      throw new Error(
+        payload?.error?.message || `清除火山方舟凭据失败（HTTP ${response.status}）。`,
+      );
+    }
+    state.arkRequestError = null;
+    state.arkFormError = null;
+    state.arkStatus = {
+      loggedIn: false,
+      loginState: "idle",
+      loginActive: false,
+      syncing: false,
+      headless: state.arkStatus?.headless !== false,
+      pollSeconds: state.arkStatus?.pollSeconds ?? 0,
+      hasScreenshot: false,
+      screenshotVersion: null,
+      message: null,
+      error: null,
+      lastError: null,
+      lastSyncAt: null,
+    };
+    state.arkEnvelope = notConfiguredEnvelope(
+      "ARK_NOT_CONFIGURED",
+      "尚未登录火山方舟。",
+    );
+  } catch (error) {
+    state.arkRequestError =
+      error instanceof Error ? error.message : "清除火山方舟凭据失败。";
+  } finally {
+    state.arkAction = null;
+    updateHeaderLoadingUi();
+    renderArk();
+    updateLastChecked();
+    void refreshArkStatus();
+  }
+}
+
+let arkStatusPollTimer = null;
+
+function scheduleArkStatusPoll() {
+  if (arkStatusPollTimer) {
+    window.clearTimeout(arkStatusPollTimer);
+    arkStatusPollTimer = null;
+  }
+  const status = state.arkStatus;
+  const fast =
+    state.activePlatform === "ark" &&
+    (state.arkAction !== null ||
+      status === null ||
+      status.loginActive === true ||
+      status.syncing === true ||
+      status.loginState === "starting" ||
+      status.loginState === "waiting_login");
+  arkStatusPollTimer = window.setTimeout(() => {
+    arkStatusPollTimer = null;
+    void refreshArkStatus();
+  }, fast ? 2000 : 15000);
+}
+
+function setArkLocalError(message) {
+  const previous = state.arkStatus || {
+    loggedIn: false,
+    loginState: "idle",
+    loginActive: false,
+    syncing: false,
+    headless: true,
+    pollSeconds: 0,
+    hasScreenshot: false,
+    screenshotVersion: null,
+  };
+  state.arkStatus = {
+    ...previous,
+    loginActive: false,
+    syncing: false,
+    loginState: previous.loggedIn ? "authenticated" : "error",
+    error: message,
+    lastError: message,
+  };
+}
+
+async function refreshArkStatus() {
+  if (state.arkStatusRefreshing) {
+    return;
+  }
+  state.arkStatusRefreshing = true;
+  try {
+    const response = await fetch("/api/ark/playwright/status", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (response.status === 404) {
+      state.arkUnavailable = true;
+      renderArk();
+      return;
+    }
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
+      state.arkUnavailable = true;
+      renderArk();
+      return;
+    }
+    state.arkUnavailable = false;
+    const previous = state.arkStatus;
+    state.arkStatus = payload;
+    renderArk();
+
+    const justLoggedIn =
+      previous !== null &&
+      previous !== undefined &&
+      previous.loggedIn !== true &&
+      payload.loggedIn === true;
+    const becameExpired =
+      payload.loggedIn !== true &&
+      (payload.loginState === "expired" || payload.loginState === "error") &&
+      (previous === null ||
+        previous === undefined ||
+        previous.loggedIn === true ||
+        previous.loginState !== payload.loginState);
+    if (justLoggedIn && !state.arkLoading) {
+      void loadArk(false);
+    } else if (becameExpired && !state.arkLoading) {
+      void loadArk(false);
+    } else if (
+      payload.loggedIn === true &&
+      state.arkEnvelope?.status === "not_configured" &&
+      !state.arkLoading
+    ) {
+      void loadArk(false);
+    }
+  } catch {
+    state.arkUnavailable = true;
+  } finally {
+    state.arkStatusRefreshing = false;
+    scheduleArkStatusPoll();
+  }
+}
+
+async function startArkLogin(reset = false) {
+  if (state.arkAction || state.arkLoading) {
+    return;
+  }
+  state.arkAction = "login";
+  state.arkFormError = null;
+  state.arkRequestError = null;
+  updateHeaderLoadingUi();
+  renderArk();
+  try {
+    const response = await fetch("/api/ark/playwright/login/start", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ reset }),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok || !payload || typeof payload.loggedIn !== "boolean") {
+      const message =
+        payload?.error?.message ||
+        `启动火山方舟扫码登录失败（HTTP ${response.status}）。`;
+      throw new Error(message);
+    }
+    state.arkStatus = payload;
+    state.arkUnavailable = false;
+    if (payload.loggedIn === true && payload.loginActive !== true) {
+      await loadArk(false);
+    }
+  } catch (error) {
+    setArkLocalError(
+      error instanceof Error ? error.message : "启动火山方舟扫码登录失败。",
+    );
+  } finally {
+    state.arkAction = null;
+    updateHeaderLoadingUi();
+    renderArk();
+    updateLastChecked();
+    void refreshArkStatus();
+  }
+}
+
+async function cancelArkLogin() {
+  if (state.arkAction) {
+    return;
+  }
+  state.arkAction = "cancel";
+  updateHeaderLoadingUi();
+  renderArk();
+  try {
+    const response = await fetch("/api/ark/playwright/login/cancel", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (response.ok && payload && typeof payload.loggedIn === "boolean") {
+      state.arkStatus = payload;
+    }
+  } catch (error) {
+    setArkLocalError(
+      error instanceof Error ? error.message : "取消火山方舟扫码登录失败。",
+    );
+  } finally {
+    state.arkAction = null;
+    updateHeaderLoadingUi();
+    renderArk();
+    updateLastChecked();
+    void refreshArkStatus();
+  }
+}
+
+async function runArkSync() {
+  if (state.arkAction || state.arkLoading) {
+    return;
+  }
+  state.arkAction = "sync";
+  updateHeaderLoadingUi();
+  renderArk();
+  try {
+    await loadArk(false, "sync");
+  } finally {
+    state.arkAction = null;
+    updateHeaderLoadingUi();
+    renderArk();
+    updateLastChecked();
+    void refreshArkStatus();
+  }
+}
+
 const TRAE_USAGE_URL = "https://www.trae.cn/dashboard#usage";
 
 function buildTraeWaitingBody(status) {
@@ -4878,6 +5939,8 @@ function buildCookieForm(idPrefix, placeholder, note, formError = null) {
       ? "蚂蚁数科 MaaS"
       : idPrefix === "qiniu"
         ? "七牛云"
+      : idPrefix === "ark"
+        ? "火山方舟"
       : idPrefix === "qoder"
         ? "Qoder CN"
         : idPrefix === "loomy"
@@ -7714,6 +8777,8 @@ function refreshActivePlatform() {
     void loadAntDigital(true);
   } else if (state.activePlatform === "qiniu") {
     void loadQiniu(true);
+  } else if (state.activePlatform === "ark") {
+    void loadArk(true);
   } else {
     void load(true);
   }
@@ -8216,6 +9281,20 @@ document.addEventListener("click", (event) => {
     void cancelQiniuLogin();
   } else if (action === "qiniu-sync") {
     void runQiniuSync();
+  } else if (action === "ark-refresh") {
+    void loadArk(true);
+  } else if (action === "ark-save-cookie") {
+    void saveArkCookie();
+  } else if (action === "ark-clear-cookie") {
+    void clearArkCookie();
+  } else if (action === "ark-login") {
+    void startArkLogin(false);
+  } else if (action === "ark-refresh-qr" || action === "ark-relogin") {
+    void startArkLogin(true);
+  } else if (action === "ark-cancel-login") {
+    void cancelArkLogin();
+  } else if (action === "ark-sync") {
+    void runArkSync();
   } else if (action === "workbuddy-save-cookie") {
     void saveWorkBuddyCookie();
   } else if (action === "workbuddy-clear-cookie") {
@@ -8436,6 +9515,21 @@ function shouldAutoRefreshQiniu() {
   );
 }
 
+function shouldAutoRefreshArk() {
+  if (
+    state.arkStatus?.loginActive === true ||
+    state.arkStatus?.loginState === "waiting_login" ||
+    state.arkStatus?.loginState === "starting"
+  ) {
+    return false;
+  }
+  return (
+    state.arkEnvelope?.status !== "auth_required" &&
+    !state.arkAction &&
+    !state.arkBusy
+  );
+}
+
 setInterval(() => {
   if (document.visibilityState === "visible" && !state.loading && shouldAutoRefresh()) {
     void load(false);
@@ -8448,6 +9542,9 @@ setInterval(() => {
   }
   if (document.visibilityState === "visible" && shouldAutoRefreshQiniu()) {
     void loadQiniu(false);
+  }
+  if (document.visibilityState === "visible" && shouldAutoRefreshArk()) {
+    void loadArk(false);
   }
   if (document.visibilityState === "visible") {
     void loadTrae(false);
@@ -8481,6 +9578,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && shouldAutoRefreshQiniu()) {
     void loadQiniu(false);
   }
+  if (document.visibilityState === "visible" && shouldAutoRefreshArk()) {
+    void loadArk(false);
+  }
   if (document.visibilityState === "visible") {
     void loadTrae(false);
   }
@@ -8504,10 +9604,12 @@ void refreshDoubaoStatus();
 void refreshLoomyStatus();
 void refreshAntDigitalStatus();
 void refreshQiniuStatus();
+void refreshArkStatus();
 void load(false);
 void loadDeepSeek(false);
 void loadAntDigital(false);
 void loadQiniu(false);
+void loadArk(false);
 void loadTrae(false);
 void loadQoder(false);
 void loadDoubao(false);
