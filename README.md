@@ -725,3 +725,7 @@ docs/
 | 手动 Cookie 提示「Cookie 中缺少登录会话」 | 复制到了统计/路由 Cookie，请按“手动 Cookie”步骤重新复制完整请求 Cookie |
 
 > 说明：WorkBuddy 在会话无效时会返回 401 `invalid_token`，并通过 `Set-Cookie: session=; ...; Path=/billing` 清空浏览器里的计费会话 Cookie。响应 Cookie 里的空值、1970 年过期项是清除指令，不是可用凭据。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。

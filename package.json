@@ -4,6 +4,22 @@
   "private": true,
   "type": "module",
   "description": "Aggregate personal AI quota and credits into one dashboard.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ewoowe/QuotaRadar.git"
+  },
+  "homepage": "https://github.com/ewoowe/QuotaRadar#readme",
+  "bugs": {
+    "url": "https://github.com/ewoowe/QuotaRadar/issues"
+  },
+  "keywords": [
+    "quota",
+    "ai",
+    "dashboard",
+    "fastify",
+    "playwright"
+  ],
   "engines": {
     "node": ">=24"
   },
