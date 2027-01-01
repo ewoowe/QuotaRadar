@@ -6,6 +6,7 @@ import Fastify, {
   type FastifyReply,
   type FastifyRequest,
 } from "fastify";
+import { ProductionLogController } from "./core/logging.js";
 import type { AppConfig } from "./config.js";
 import { readSourceCredential, writeSourceCredential } from "./core/credential-source.js";
 import { clearCredentialFile, countCredentialPairs, saveSecretFile } from "./core/credential-file.js";
@@ -25,6 +26,8 @@ export interface BuildAppOptions {
   providers: Partial<Record<string, ProviderRuntime>>;
   webRoot?: string;
   platformSettings?: PlatformSettingsStore;
+  /** Optional log destination override for tests or embedding. */
+  logStream?: { write(message: string): void };
 }
 
 const DEFAULT_WEB_ROOT = fileURLToPath(new URL("../web", import.meta.url));
@@ -448,7 +451,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
             "req.headers.authorization",
             "res.headers['set-cookie']",
           ],
+          ...(options.logStream ? { stream: options.logStream } : {}),
         },
+    logController: new ProductionLogController(),
     bodyLimit: 64 * 1024,
   });
 
@@ -504,7 +509,14 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       error instanceof Error
         ? { name: error.name, message: error.message }
         : { name: "UnknownError", message: "Unexpected non-Error failure" };
-    request.log.error({ err: details }, "request failed");
+    request.log.error(
+      {
+        error: details,
+        method: request.method,
+        url: request.url,
+      },
+      "request failed",
+    );
     return reply.status(500).send({
       status: "error",
       snapshot: null,

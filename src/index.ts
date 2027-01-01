@@ -55,29 +55,18 @@ async function main(): Promise<void> {
   await app.listen({ host: config.host, port: config.port });
   startEnabledAutoSync(providers, platformSettings);
 
-  const providerSummary = Object.fromEntries(
-    providerManifests.map((manifest) => {
-      const runtime = providers[manifest.id];
-      const providerConfig = config.providers[manifest.id];
-      return [
-        manifest.id,
-        {
-          profileDir: providerConfig.profileDir,
-          credentialFile: providerConfig.credentialFile,
-          authSource: runtime?.credentialSource?.describe(),
-          credentialEnv: providerConfig.credentialEnv ? `environment:${manifest.config.credential?.env}` : undefined,
-        },
-      ];
-    }),
-  );
+  const enabledPlatforms = providerManifests
+    .filter((manifest) => platformSettings.isEnabled(manifest.id))
+    .map((manifest) => manifest.id);
+  const disabledPlatforms = providerManifests
+    .filter((manifest) => !platformSettings.isEnabled(manifest.id))
+    .map((manifest) => manifest.id);
 
   app.log.info(
     {
       url: `http://${config.host}:${config.port}`,
-      cacheTtlSeconds: config.cacheTtlMs / 1000,
-      playwrightPollSeconds: config.playwrightPollMs / 1000,
-      playwrightHeadless: config.playwrightHeadless,
-      providers: providerSummary,
+      enabledPlatforms,
+      disabledPlatforms,
     },
     "QuotaRadar is ready",
   );

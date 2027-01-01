@@ -49,6 +49,7 @@
 - 数据来源由 `bucket.source` 标识：`playwright`、`web_session`（手动 Cookie）、`official_api`（DeepSeek）；`confidence` 表示原值/推算程度。
 - 每个 Service 用单个 `inFlight` Promise 合并并发请求；Playwright 的 `startLogin` / `syncNow` 同样串行去重。
 - 安全边界：Fastify 仅注册 `web/` 白名单静态资源路由并下发 CSP 与 `X-Content-Type-Options` 等响应头；`/api/` 与额度响应设置 `cache-control: no-store`；日志脱敏 Cookie、Authorization 与 Set-Cookie。
+- 日志：只输出生产必要事件——启动就绪（监听地址与启用/关闭平台列表）、优雅关闭，以及 500 请求错误（请求方法、路径、错误名与消息）；不打印逐请求访问日志、404、Fastify 监听地址重复行或启动阶段凭据/路径明细。`LOG_LEVEL=warn` 只保留错误，`LOG_LEVEL=silent` 关闭全部运行日志；启动失败仍通过 stderr 提示。
 - 主题：看板支持浅色、深色与跟随系统三种主题模式，顶栏「主题模式」菜单可随时切换并保存到浏览器 `localStorage`（`quota-radar:theme`）；默认跟随系统 `prefers-color-scheme`，系统主题变化时自动同步。`theme-init.js` 在样式加载前设置主题，避免深色主题下首屏闪白。在线/离线/同步等状态点使用主题无关色（`--status-*`），在浅色、深色与跟随系统主题下保持颜色一致。
 - 平台开关：每个平台页面顶部提供独立开关（默认全部启用），状态持久化到后端 `data/platform-settings.json`（可用 `PLATFORM_SETTINGS_FILE` 覆盖，目录已被 `.gitignore` 忽略），对应接口为 `GET /api/platforms` 与 `PUT /api/platforms/:id`。关闭后前端立即停止该平台的全部请求与状态轮询并取消进行中的请求，后端停止该平台 Playwright 定时采集（重启后仍保持关闭）；已保存的凭据文件、浏览器 Profile 与登录态都会保留，重新开启后恢复前台请求与后台定时采集。
 
@@ -445,7 +446,7 @@ chmod 600 .secrets/workbuddy.cookie
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | 监听地址；本地使用不要改成 `0.0.0.0` |
 | `PORT` | `3000` | 监听端口 |
-| `LOG_LEVEL` | `info` | 日志级别；`silent` 可关闭日志 |
+| `LOG_LEVEL` | `info` | 日志级别；`info` 仅输出启动就绪、关闭与 500 错误，`warn` 仅错误，`silent` 关闭运行日志 |
 | `WORKBUDDY_COOKIE_FILE` | `.secrets/workbuddy.cookie` | 手动 Cookie 文件路径 |
 | `WORKBUDDY_COOKIE` | 无 | 直接提供 Cookie 请求头；优先于文件（页面保存/清除后在当前进程内覆盖环境变量） |
 | `DEEPSEEK_API_KEY_FILE` | `.secrets/deepseek.api_key` | DeepSeek API Key 文件路径（看板粘贴保存也写入这里） |
