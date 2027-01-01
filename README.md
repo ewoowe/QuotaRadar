@@ -3,7 +3,7 @@
 个人 AI 账户额度聚合看板。当前接入 **腾讯 WorkBuddy**、**DeepSeek 开放平台**、**Trae CN**、**豆包工作**、**Qoder CN** 与 **Loomy（讯飞 Loomy）**：WorkBuddy 展示积分、可用批次与到期时间，DeepSeek 展示官方账户余额，Trae 展示积分、套餐与周期消耗，豆包工作展示可用点数、套餐 / 赠送构成与额度批次，Qoder CN 展示 Credits、套餐与资源包到期明细，Loomy 展示可用积分、近 7 天消耗、消耗构成与积分明细。
 
 > 本 README 描述**当前实际实现**：单进程 Fastify 服务、进程内快照缓存、原生前端看板，加上本机浏览器扩展 / Playwright 采集。
-> [`docs/QuotaRadar-设计与架构.md`](docs/QuotaRadar-设计与架构.md) 是早期目标设计草案（PostgreSQL、独立 Worker、任务队列、SSE、登录鉴权、告警预测等），**尚未实现**，不能据此判断当前架构与能力。
+> 早期目标设计草案见 [QuotaRadar 设计与架构](docs/QuotaRadar-%E8%AE%BE%E8%AE%A1%E4%B8%8E%E6%9E%B6%E6%9E%84.md)（PostgreSQL、独立 Worker、任务队列、SSE、登录鉴权、告警预测等），**尚未实现**，不能据此判断当前架构与能力。
 
 ## 当前实际架构
 
